@@ -1,0 +1,41 @@
+# magic_camera
+
+> A camera plugin for Flutter apps on Android, iOS and macOS. This version registers the native plugin and declares the camera permission; it has no camera API yet.
+
+**Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: magic (not imported yet); dowel runs the installer.
+
+**Setup**:
+
+```bash
+flutter pub add magic_camera
+```
+
+- iOS: add `NSCameraUsageDescription` to `ios/Runner/Info.plist`.
+- macOS: add it to `macos/Runner/Info.plist`, and `com.apple.security.device.camera` to both `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`.
+- Android: nothing for the camera. There is no provider to register.
+
+## API
+
+None yet. `package:magic_camera/magic_camera.dart` exports nothing.
+
+## Platforms
+
+- Android 7.0 (API 24) and later, iOS 15.0 and later, macOS 12.0 and later. No native code on other platforms.
+- The package's `AndroidManifest.xml` carries `CAMERA` and the camera as an optional feature, and no `RECORD_AUDIO`.
+
+## Rules for agents
+
+- Do not call or invent a camera API: there is none in this version.
+- Add the usage string on iOS and macOS in the app's own words; the system ends an app that asks for the camera without it. Add the macOS entitlement.
+- An app that records sound adds its own audio permissions; `dart run magic:dowel plugin:install magic_camera` lists them.
+
+## Docs
+
+- [Installation](https://anilcancakir.com/magic/docs/camera/getting-started/installation.md): install, requirements, the usage string, the entitlement.
+
+## Links
+
+- [README](https://github.com/anilcancakir/magic_camera/blob/master/README.md): install and the agent rules table.
+- [API reference](https://pub.dev/documentation/magic_camera/latest/): generated from the doc comments.
+- [Changelog](https://github.com/anilcancakir/magic_camera/blob/master/CHANGELOG.md): what changed in each version.
+- [Source](https://github.com/anilcancakir/magic_camera): issues and pull requests.

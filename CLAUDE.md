@@ -34,8 +34,8 @@ assets/web/                      # The two workers and an unchanged zxing-wasm; 
 android/                         # Kotlin: MagicCameraPlugin (channel), CameraSession (one opening, CameraX), Detectors, one reader class per optional ML Kit library, VideoRecording; the manifest with CAMERA; JVM tests in `src/test/`, run with `./gradlew :magic_camera:testDebugUnitTest` in an app
 darwin/                          # iOS and macOS Swift: MagicCameraPlugin (channel), CameraSession (one opening), CaptureCamera (AVFoundation), FramePipeline, Detector, MovieWriter; Package.swift and the podspec
 install.yaml                     # Post-install message only
-example/                         # One page; `flutter create` adds the platform folders
-doc/                             # User docs, published by the docs site: getting-started/
+example/                         # One screen per way to use the camera; `flutter create` adds the platform folders
+doc/                             # User docs, published by the docs site: getting-started/, basics/, guides/
 skills/magic-camera/             # Agent skill, installed with `npx skills add anilcancakir/magic_camera`
 ```
 

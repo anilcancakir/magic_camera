@@ -5,8 +5,8 @@
 <h1 align="center">Magic Camera</h1>
 
 <p align="center">
-  <strong>A camera plugin for Flutter apps on Android, iOS and macOS.</strong><br/>
-  This version registers the native plugin and declares the camera permission. It has no camera API yet.
+  <strong>One camera session for a Flutter app: photos, video, bar codes, a food hint and your own model, with a ready camera page.</strong><br/>
+  <code>Camera.open(context)</code> is a full screen camera that answers with a file. A <code>CameraSession</code> is the same camera under your own widgets, on Android, iOS, macOS and the web.
 </p>
 
 <p align="center">
@@ -30,10 +30,10 @@
 | Package | [`magic_camera`](https://pub.dev/packages/magic_camera) |
 | Install | `flutter pub add magic_camera`, then the usage string on iOS and macOS |
 | Import | `package:magic_camera/magic_camera.dart` |
-| Entry points | None yet: the library exports nothing |
-| Platforms | Android 7.0 (API 24) and later, iOS 15.0 and later, macOS 12.0 and later |
-| Requires | Dart >=3.13, Flutter >=3.47 |
-| Dependencies | `magic`, `dowel` (runs the installer) |
+| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
+| Platforms | Android 7.0 (API 24) and later, iOS 15.0 and later, macOS 12.0 and later, and browsers over HTTPS or `localhost`. tvOS, Windows and Linux answer "not supported" |
+| Requires | Dart >=3.13, Flutter >=3.47. The app does not have to be a Magic app: there is no provider to register and no Magic boot to wait for |
+| Dependencies | `magic`, `dowel`, `crypto`, `web` |
 | License | MIT |
 
 ## Install
@@ -56,25 +56,246 @@ A sandboxed macOS app also needs the camera entitlement, in both `macos/Runner/D
 <true/>
 ```
 
-Android needs nothing for the camera: the `CAMERA` permission is in the package's own manifest, which Gradle merges into the app. In a Magic app, `dart run magic:dowel plugin:install magic_camera` prints these steps. The package declares no `RECORD_AUDIO`: an app that records sound adds its own audio permissions, which the installer's message lists.
+Android needs nothing for the camera. See [Installation](https://anilcancakir.com/magic/docs/camera/getting-started/installation) for CocoaPods, the web and video with sound.
+
+## A photo in one call
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic/magic.dart' show MagicFile;
+import 'package:magic_camera/magic_camera.dart';
+
+Future<MagicFile?> takePhoto(BuildContext context) => Camera.open(context);
+```
+
+The page has a shutter, torch, flash, camera switch and close button, where the camera has them, and a "Try again" button after a refusal, an interruption or a failure. The result is `null` when the person closed it, else a JPEG in the app's cache directory. `MagicFile` is the file type of `magic`: add `magic` to your `pubspec.yaml` to name it, or leave the type to Dart.
+
+## A code scanner
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+Future<String?> scanCode(BuildContext context) async {
+  const CodeDetector codes = CodeDetector(
+    formats: <CodeFormat>{CodeFormat.ean13, CodeFormat.qr},
+    readWindow: CameraWindow.fraction(width: 0.8, height: 0.3),
+  );
+  String? value;
+
+  await Camera.open(
+    context,
+    page: CameraPage(
+      detect: <CameraDetector>[codes],
+      shutterBuilder: CameraPage.removed,
+      onEvent: (CameraEvent event) {
+        if (event is CodeEntered && value == null) {
+          value = event.code.value;
+          Navigator.of(context).pop();
+        }
+      },
+    ),
+  );
+
+  return value;
+}
+```
+
+The page draws a frame around the read window and only a code whose centre is inside it counts. A detector never closes the page by itself.
+
+## A food hint
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic/magic.dart' show MagicFile;
+import 'package:magic_camera/magic_camera.dart';
+
+Future<MagicFile?> photoMeal(BuildContext context) {
+  const LabelDetector food = LabelDetector.food();
+
+  return Camera.open(
+    context,
+    page: CameraPage(
+      detect: <CameraDetector>[food],
+      hintBuilder: (BuildContext context, CameraPageScope page) =>
+          Text(page.state.of(food).isPresent ? 'Food in view' : 'Point at your meal'),
+    ),
+  );
+}
+```
+
+It is a hint: small or badly lit food is often missed, so do not lock the shutter on it. On Android it needs `magic_camera.labels=true` (below), in a browser the [web set-up](#web).
+
+## Your own widgets on the same camera
+
+A `CameraSession` opens the camera, `CameraView` shows it and `CameraFrame` draws a cut-out. Nothing opens before `start`.
+
+```dart
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+class ScanScreen extends StatefulWidget {
+  const ScanScreen({super.key});
+
+  @override
+  State<ScanScreen> createState() => _ScanScreenState();
+}
+
+class _ScanScreenState extends State<ScanScreen> {
+  static const CameraWindow _window = CameraWindow.fraction(width: 0.8, height: 0.3);
+  static const CodeDetector _codes = CodeDetector(readWindow: _window);
+
+  final CameraSession _session = CameraSession(detect: <CameraDetector>[_codes]);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_session.start());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_session.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CameraView(
+    session: _session,
+    builder: (BuildContext context, CameraState state) => Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        CameraFrame(session: _session, window: _window, detector: _codes),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Text(state.of(_codes).codes.map((CameraCode code) => code.value).join(', ')),
+        ),
+      ],
+    ),
+  );
+}
+```
+
+## Replace one part of the page
+
+Every part of `CameraPage` is a builder that gets the state and the actions of the page. Give one, the rest stays:
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+const CameraPage page = CameraPage(
+  shutterBuilder: _shutter,
+  titleBuilder: CameraPage.removed,
+  texts: CameraTexts(hint: 'Fit the label in the frame'),
+);
+
+Widget _shutter(BuildContext context, CameraPageScope scope) => GestureDetector(
+  onTap: scope.capture,
+  child: const Text('Snap'),
+);
+```
+
+The slots are `closeBuilder`, `torchBuilder`, `flashBuilder`, `switchBuilder`, `shutterBuilder`, `recordBuilder`, `titleBuilder`, `hintBuilder` and `frameBuilder`; `builder` replaces the whole layout. Colours, sizes and icons are in `CameraPageStyle`, every word in `CameraTexts`. The [screen page](https://anilcancakir.com/magic/docs/camera/basics/screen) covers them.
+
+## Optional libraries on Android
+
+The code scanner and classifiers of Android are ML Kit libraries. Switch them in the app's `android/gradle.properties`:
+
+| Property | Default | Brings |
+|---|---|---|
+| `magic_camera.codes` | `true` | Bar code and QR code reading |
+| `magic_camera.labels` | `false` | `LabelDetector`, `LabelDetector.food()` |
+| `magic_camera.model` | `false` | `ModelDetector` with your `.tflite` |
+
+A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone.
+
+## Permissions
+
+| Permission | When |
+|---|---|
+| `CAMERA` | Merged in from the package |
+| `ACCESS_NETWORK_STATE` | Merged in by the CameraX libraries, whatever the switches say |
+| `INTERNET` | Merged in by ML Kit once a switch is on, and `codes` is on by default |
+| `RECORD_AUDIO` | Never declared by this package. An app that records sound adds its own, with `NSMicrophoneUsageDescription` on iOS and macOS and the `com.apple.security.device.audio-input` entitlement on macOS |
+
+## Platforms
+
+| Platform | What reads the picture | Own model |
+|---|---|---|
+| iOS, macOS | The system's Vision and Core ML. Nothing extra ships | `.mlmodel` asset |
+| Android | ML Kit, as switched above | `.tflite` asset |
+| Web | The browser's `BarcodeDetector` or `zxing-wasm`; MediaPipe for labels and models | `.tflite` URL |
+
+An own model is a classifier of the whole picture, not an object detector. [Platforms](https://anilcancakir.com/magic/docs/camera/guides/platforms) lists what each one does and does not do.
+
+### Web
+
+A browser needs HTTPS or `localhost`. Codes need no set-up: the browser's `BarcodeDetector` reads them where it covers the asked formats, else a bundled `zxing-wasm` does. Its file (about 1 MB) is in every web build and fetched only when needed. `LabelDetector` and `ModelDetector` need the MediaPipe engine and the default model in `web/magic_camera/`, and answer `DetectorIssue.missingLibrary` without them:
+
+```bash
+dart run magic:dowel install                      # once; a Magic app has done this already
+dart run magic:dowel plugin:install magic_camera
+dart run magic:dowel camera:web-vision            # about 11 MB of engine and 5 MB of model
+```
+
+## Test
+
+`Camera.fake()` replaces the device; the test plays what the camera sees.
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+void main() {
+  tearDown(Camera.unfake);
+
+  testWidgets('a code is heard', (WidgetTester tester) async {
+    final FakeCamera camera = Camera.fake();
+    const CodeDetector codes = CodeDetector();
+    final CameraSession session = CameraSession(detect: <CameraDetector>[codes]);
+    final List<String> seen = <String>[];
+    session.events.listen((CameraEvent event) {
+      if (event is CodeEntered) seen.add(event.code.value);
+    });
+    await session.start();
+
+    camera.seeCode('4006381333931', format: CodeFormat.ean13);
+    await tester.pump();
+
+    expect(seen, <String>['4006381333931']);
+    await session.dispose();
+  });
+}
+```
+
+See the [testing guide](https://anilcancakir.com/magic/docs/camera/guides/testing).
 
 ## For AI coding agents
 
-Rules for an agent working with this package.
+Rules for an agent writing code against this package.
 
 | Do | Because |
 |----|---------|
-| Do not call or invent a camera API | The library exports nothing yet. |
-| Add `NSCameraUsageDescription` on iOS and macOS, and the camera entitlement on macOS, before the app asks for the camera | The system ends an app that asks without the string, and the sandbox keeps the camera from an app without the entitlement. |
-| Leave the Android manifest alone for the camera | The package's manifest already declares `CAMERA`. |
+| Import only `package:magic_camera/magic_camera.dart` | Everything under `src/` is private |
+| Add `NSCameraUsageDescription` on iOS and macOS, and the camera entitlement on macOS, before the first run | The system ends an app that asks without the string, and the sandbox keeps the camera from an app without the entitlement |
+| Call `session.start()`, and `session.dispose()` in `dispose` | Nothing opens by itself, and a session holds the one camera until it is let go |
+| Read `state.value.phase` after `start` | `start` throws nothing for a refused or missing camera; the phase says why |
+| Show `state.value.of(detector).issue` | A detector that cannot run is not the same as one that sees nothing |
+| Keep the detector object you passed in | Status, `mute` and `AutoCapture` tell detectors apart by identity |
+| Before recording with sound, call `Camera.permission(kind: CameraPermissionKind.microphone, ask: true)` | On Android `startRecording` does not ask, it throws `microphoneDenied` |
+| Give a `CameraPage` scanner a `shutterBuilder: CameraPage.removed` when you push it on your own typed route | The shutter would pop the route with a `MagicFile`, which a `Route<String>` cannot take |
+| Use `Camera.fake()` and `Camera.unfake()` in tests | It runs the same rules as the device |
 
 ## Dependencies
 
-`magic`, the base of the ecosystem, which nothing here imports yet. `dowel`, to run the installer through `dart run magic:dowel`.
+`magic`, for `MagicFile` (every photo and video) and `MagicPlatform.isTvOS`. `dowel`, to run the installer and `camera:web-vision`. `crypto`, to check what that command downloads. `web`, for the browser camera. The native camera is the package's own code over CameraX and AVFoundation.
 
 ## Links
 
-- [Documentation](https://anilcancakir.com/magic/docs/camera/getting-started/installation): installation
+- [Documentation](https://anilcancakir.com/magic/docs/camera/getting-started/installation): installation, sessions, detectors, screens, testing and platforms
 - [API reference](https://pub.dev/documentation/magic_camera/latest/)
 - [llms.txt](llms.txt) and the [agent skill](skills/magic-camera/SKILL.md) for AI coding agents: `npx skills add anilcancakir/magic_camera`
 - [Changelog](CHANGELOG.md)

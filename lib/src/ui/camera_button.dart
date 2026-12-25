@@ -2,14 +2,100 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-/// A round default button of the page, named for a screen reader.
+/// What the default buttons of the page share: a name for a screen reader, and
+/// a press by touch, pointer or keyboard.
+class CameraPressable extends StatefulWidget {
+  const CameraPressable({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    required this.shape,
+    this.color,
+    required this.child,
+  });
+
+  final String label;
+
+  /// Null shows it as disabled.
+  final VoidCallback? onPressed;
+
+  final OutlinedBorder shape;
+  final Color? color;
+  final Widget child;
+
+  @override
+  State<CameraPressable> createState() => _CameraPressableState();
+}
+
+class _CameraPressableState extends State<CameraPressable> {
+  bool _isHighlighted = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final VoidCallback? onPressed = widget.onPressed;
+
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: widget.label,
+      onTap: onPressed,
+      child: FocusableActionDetector(
+        enabled: onPressed != null,
+        mouseCursor: onPressed == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        onShowFocusHighlight: (bool isShown) =>
+            setState(() => _isHighlighted = isShown),
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => onPressed?.call(),
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onPressed,
+          child: ExcludeSemantics(
+            child: Opacity(
+              opacity: onPressed == null ? 0.4 : 1,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: widget.shape,
+                  color: widget.color,
+                ),
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: _isHighlighted
+                      ? ShapeDecoration(
+                          shape: widget.shape.copyWith(
+                            side: BorderSide(
+                              color: DefaultTextStyle.of(context).style.color!,
+                              width: 3,
+                              strokeAlign: BorderSide.strokeAlignOutside,
+                            ),
+                          ),
+                        )
+                      : const BoxDecoration(),
+                  child: widget.child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A round default button of the page.
 class CameraButton extends StatelessWidget {
   const CameraButton({
     super.key,
     required this.label,
     required this.onPressed,
     required this.size,
-    required this.decoration,
+    this.shape = const CircleBorder(),
+    this.color,
     this.child,
   });
 
@@ -19,29 +105,19 @@ class CameraButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   final double size;
-  final Decoration decoration;
+  final CircleBorder shape;
+  final Color? color;
   final Widget? child;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: onPressed != null,
+  Widget build(BuildContext context) => CameraPressable(
     label: label,
-    onTap: onPressed,
-    excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onPressed,
-      child: Opacity(
-        opacity: onPressed == null ? 0.4 : 1,
-        child: DecoratedBox(
-          decoration: decoration,
-          child: SizedBox.square(
-            dimension: size,
-            child: Center(child: child),
-          ),
-        ),
-      ),
+    onPressed: onPressed,
+    shape: shape,
+    color: color,
+    child: SizedBox.square(
+      dimension: size,
+      child: Center(child: child),
     ),
   );
 }

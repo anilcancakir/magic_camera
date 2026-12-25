@@ -39,6 +39,9 @@ class FakeCamera {
   // What the device is
   // ---------------------------------------------------------------------------
 
+  /// What the person answered, as after a visit to the settings.
+  set permission(CameraPermission permission) => _platform.camera = permission;
+
   /// A back and a front camera at first.
   set cameras(List<CameraDevice> cameras) => _platform.devices = cameras;
 
@@ -182,7 +185,7 @@ class _FakePlatform implements CameraPlatform {
   @override
   final bool isSupported;
 
-  final CameraPermission camera;
+  CameraPermission camera;
   final CameraPermission microphone;
   final Duration openingTime;
 

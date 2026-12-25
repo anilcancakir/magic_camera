@@ -10,6 +10,7 @@ class CameraTexts {
     this.settingsHint = 'Allow the camera in the settings to continue.',
     this.unavailable = 'The camera is not available.',
     this.interrupted = 'The camera was interrupted.',
+    this.retry = 'Try again',
     this.close = 'Close',
     this.torchOn = 'Turn the torch on',
     this.torchOff = 'Turn the torch off',
@@ -36,6 +37,9 @@ class CameraTexts {
   final String settingsHint;
   final String unavailable;
   final String interrupted;
+
+  /// On the button under each of these, which starts the camera again.
+  final String retry;
 
   /// From here to [stopRecording], the names of the buttons for a screen reader.
   final String close;

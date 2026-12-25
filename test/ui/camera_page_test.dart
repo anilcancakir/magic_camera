@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart' show MagicFile;
 import 'package:magic_camera/magic_camera.dart';
+import 'package:magic_camera/src/platform/channel_camera_platform.dart';
+import 'package:magic_camera/src/session/camera_hub.dart';
 import 'package:magic_camera/src/ui/camera_gestures.dart';
 
+import '../support/fake_camera_channel.dart';
 import 'ui_harness.dart';
 
 /// The ready page, on the fake camera.
@@ -181,6 +185,38 @@ void main() {
       await press(tester, button(texts.close));
       await inline.dispose();
     });
+
+    testWidgets('gives the view back to a screen with the same session', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = CameraSession();
+      await session.start();
+      await tester.pumpWidget(
+        app(
+          Builder(
+            builder: (BuildContext context) {
+              root = context;
+
+              return Center(
+                child: SizedBox.square(
+                  dimension: 200,
+                  child: CameraView(session: session),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      expect(session.viewport!.view, const Size.square(200));
+
+      unawaited(Camera.open(root, page: CameraPage(session: session)));
+      await tester.pumpAndSettle();
+      expect(session.viewport!.view, tester.view.physicalSize / 3);
+
+      await press(tester, button(texts.close));
+      expect(session.viewport!.view, const Size.square(200));
+      await session.dispose();
+    });
   });
 
   group('the buttons', () {
@@ -350,7 +386,88 @@ void main() {
     });
   });
 
+  group('closing the page', () {
+    testWidgets('while a photo is taken is no failure', (
+      WidgetTester tester,
+    ) async {
+      final FakeCameraChannel native = FakeCameraChannel(
+        tester.binding.defaultBinaryMessenger,
+      );
+      CameraHub.fake = CameraHub(ChannelCameraPlatform());
+      final Completer<void> gate = native.gates['capture'] = Completer<void>();
+      final List<CameraException> errors = <CameraException>[];
+      await show(tester, CameraPage(onError: errors.add));
+
+      await tester.tap(button(texts.shutter));
+      await tester.pump();
+      expect(native.methods, contains('capture'));
+
+      await leave(tester);
+      expect(errors, isEmpty);
+      expect(tester.takeException(), isNull);
+      gate.complete();
+    });
+  });
+
+  group('the keyboard', () {
+    testWidgets('reaches the buttons and presses them', (
+      WidgetTester tester,
+    ) async {
+      final (Future<MagicFile?> result,) = await open(tester);
+
+      // The close button comes first.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(CameraPage), findsNothing);
+      expect(await result, isNull);
+    });
+  });
+
   group('a phase without a picture', () {
+    testWidgets('opens when the person comes back with the camera allowed', (
+      WidgetTester tester,
+    ) async {
+      Future<void> visitSettings() async {
+        for (final AppLifecycleState state in const <AppLifecycleState>[
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      camera = Camera.fake(permission: CameraPermission.denied);
+      await show(tester, const CameraPage());
+      await visitSettings();
+      expect(find.text(texts.denied), findsOneWidget);
+
+      camera.permission = CameraPermission.granted;
+      await visitSettings();
+      expect(find.text(texts.denied), findsNothing);
+      camera.assertOpen();
+
+      await leave(tester);
+    });
+
+    testWidgets('has a button to try again', (WidgetTester tester) async {
+      camera.openFailure = CameraFailure.inUse;
+      await show(tester, const CameraPage());
+      expect(find.text(texts.interrupted), findsOneWidget);
+
+      camera.openFailure = null;
+      await press(tester, button(texts.retry));
+      expect(find.text(texts.interrupted), findsNothing);
+      camera.assertOpen();
+
+      await leave(tester);
+    });
+
     testWidgets('says that the camera was refused', (
       WidgetTester tester,
     ) async {

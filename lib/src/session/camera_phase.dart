@@ -39,7 +39,8 @@ class CameraInterrupted extends CameraPhase {
 }
 
 /// The camera was refused. The person has to change it in the settings, unless
-/// Android asks once more at the next `start()`.
+/// Android asks once more at the next `start()`. A session that follows the
+/// lifecycle opens by itself when they come back with the camera allowed.
 class CameraDenied extends CameraPhase {
   const CameraDenied();
 }

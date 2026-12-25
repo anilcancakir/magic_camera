@@ -1,6 +1,6 @@
 # Magic Camera Plugin
 
-A camera plugin for Flutter on Android, iOS and macOS: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, with `FakeCamera` for tests. The web answers "not supported" for now, and there is no widget yet. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer.
+A camera plugin for Flutter on Android, iOS and macOS: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, `CameraView` and `CameraFrame` for an app's own screen, a ready `CameraPage`, and `FakeCamera` for tests. The web answers "not supported" for now. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer. No Material, Cupertino or wind_kit import: the widgets work in any app.
 
 **Version:** 1.0.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: an app that adds the package gets no `RECORD_AUDIO` permission.
 
@@ -24,6 +24,7 @@ lib/
     ├── session/                 # camera_session.dart (rules of a session), camera_hub.dart (the one camera: ids, reset, serialised close), detector_runner.dart (rules of one detector), state, phases, events, auto_capture.dart
     ├── detectors/               # camera_detector.dart (every detector, thresholds and label names per platform), presence.dart (there or gone), camera_result.dart
     ├── window/                  # camera_viewport.dart (view to picture and back), camera_window.dart
+    ├── ui/                      # camera_view.dart, camera_frame.dart, camera_page.dart (what the page does) with camera_page_layout.dart (how it looks, one method per slot), the styles, texts and default buttons
     ├── platform/                # camera_platform.dart (interface), native_event.dart, channel_camera_platform.dart, web_camera_platform.dart (stub); default_camera_platform.dart picks `_io` or `_web`
     ├── camera_device.dart, camera_failure.dart, camera_picture.dart
     └── cli/                     # MagicCameraDowelProvider; imports `dart:` and the dowel barrel only

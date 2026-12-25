@@ -365,6 +365,9 @@ class _CameraPageState extends State<CameraPage> {
     try {
       await action();
     } on CameraException catch (error, stack) {
+      // Closing the page ends what still runs, which is no failure.
+      if (!mounted && error.failure == CameraFailure.interrupted) return;
+
       _report(error, stack);
     }
   }

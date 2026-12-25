@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../camera_device.dart';
@@ -155,13 +157,18 @@ class CameraPageLayout extends StatelessWidget {
   }
 
   Widget _message() {
-    final List<String> lines = switch (scope.state.phase) {
+    final CameraPhase phase = scope.state.phase;
+    final List<String> lines = switch (phase) {
       CameraDenied() => <String>[_texts.denied, _texts.settingsHint],
       CameraUnavailable() => <String>[_texts.unavailable],
       CameraInterrupted() => <String>[_texts.interrupted],
       CameraIdle() || CameraOpening() || CameraLive() => const <String>[],
     };
     if (lines.isEmpty) return const SizedBox.shrink();
+
+    final bool canRetry =
+        phase is! CameraUnavailable ||
+        phase.reason != CameraUnavailability.unsupportedPlatform;
 
     return Center(
       child: SingleChildScrollView(
@@ -171,6 +178,20 @@ class CameraPageLayout extends StatelessWidget {
           children: <Widget>[
             for (final String line in lines)
               Text(line, textAlign: TextAlign.center),
+            if (canRetry)
+              CameraPressable(
+                label: _texts.retry,
+                onPressed: () => unawaited(run(scope.session.start)),
+                shape: const StadiumBorder(),
+                color: _style.buttonColor,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                  child: Text(_texts.retry),
+                ),
+              ),
           ],
         ),
       ),
@@ -279,9 +300,8 @@ class CameraPageLayout extends StatelessWidget {
         label: _texts.shutter,
         onPressed: scope.capture,
         size: _style.shutterSize,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: _style.foregroundColor, width: 4),
+        shape: CircleBorder(
+          side: BorderSide(color: _style.foregroundColor, width: 4),
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -319,10 +339,7 @@ class CameraPageLayout extends StatelessWidget {
     label: label,
     onPressed: onPressed,
     size: _style.buttonSize,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: _style.buttonColor,
-    ),
+    color: _style.buttonColor,
     child: IconTheme(
       data: IconThemeData(
         color: color ?? _style.foregroundColor,

@@ -67,6 +67,8 @@ class CameraHub {
     previous?.call();
   }
 
+  bool isHeldBy(Object holder) => identical(_holder, holder);
+
   void leave(Object holder) {
     if (!identical(_holder, holder)) return;
 

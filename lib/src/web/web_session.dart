@@ -16,6 +16,7 @@ import 'browser_words.dart';
 import 'jpeg.dart';
 import 'running_detector.dart';
 import 'web_controls.dart';
+import 'web_devices.dart';
 import 'web_recording.dart';
 
 /// One opening of the camera, from [open] until [close] or an interruption.
@@ -92,10 +93,7 @@ class WebSession {
 
   Future<CameraPicture> _open() async {
     // 1. Two questions, so that a refusal says which of them it is about.
-    _camera = await _take(
-      web.MediaStreamConstraints(video: _constraints),
-      onError: (BrowserError error) => error.asCameraException,
-    );
+    _camera = await _takeCamera();
     _watch(_camera);
     if (_request.audio) _microphone = await _takeMicrophone();
 
@@ -122,38 +120,72 @@ class WebSession {
     _size = _videoSize;
     _controls = WebControls(_camera);
     setDetectors(_request.detectors);
-    final web.MediaTrackSettings settings = _camera.getSettings();
 
     return CameraPicture(
       size: _size,
-      cameraId: _cameraId,
-      lens: lensOf(
-        has(settings, 'facingMode') ? settings.facingMode : null,
-        _camera.label,
-      ),
+      cameraId: _idOf(_camera),
+      lens: lensOf(_facingModeOf(_camera), _camera.label),
       abilities: _controls.abilities,
     );
   }
 
-  String get _cameraId {
-    final web.MediaTrackSettings settings = _camera.getSettings();
+  static String _idOf(web.MediaStreamTrack camera) {
+    final web.MediaTrackSettings settings = camera.getSettings();
 
     return has(settings, 'deviceId') ? settings.deviceId : '';
   }
 
-  JSAny get _constraints {
+  static String? _facingModeOf(web.MediaStreamTrack camera) {
+    final web.MediaTrackSettings settings = camera.getSettings();
+
+    return has(settings, 'facingMode') ? settings.facingMode : null;
+  }
+
+  Future<web.MediaStreamTrack> _takeCamera() async {
+    // Empty before the permission, when no camera has a name.
+    final String asked = _request.cameraId ?? '';
+    if (asked.isNotEmpty) return _takeCameraWith(asked);
+
+    // 1. The browser of a phone knows its main camera on each side.
+    final web.MediaStreamTrack camera = await _takeCameraWith(null);
+    if (_facingModeOf(camera)?.isNotEmpty ?? false) return camera;
+
+    // 2. One on a computer does not know where a camera looks and opened any.
+    // Now that it is allowed, the cameras have names.
+    final List<CameraDevice> cameras;
+    try {
+      cameras = await _untilEnd(webCameras());
+    } on BrowserError catch (error) {
+      throw error.asCameraException;
+    }
+    final String? better = betterCamera(
+      cameras,
+      lens: _request.lens,
+      openId: _idOf(camera),
+    );
+    if (better == null) return camera;
+
+    _giveBack(camera);
+
+    return _takeCameraWith(better);
+  }
+
+  Future<web.MediaStreamTrack> _takeCameraWith(String? id) => _take(
+    web.MediaStreamConstraints(video: _constraints(id)),
+    onError: (BrowserError error) => error.asCameraException,
+  );
+
+  JSAny _constraints(String? cameraId) {
     final (int width, int height) = switch (_request.resolution) {
       CameraResolution.medium => (1280, 720),
       CameraResolution.high => (1920, 1080),
       CameraResolution.max => (3840, 2160),
     };
-    // Empty before the permission, when no camera has a name.
-    final String cameraId = _request.cameraId ?? '';
 
     return <String, Object>{
       'width': <String, Object>{'ideal': width},
       'height': <String, Object>{'ideal': height},
-      if (cameraId.isNotEmpty)
+      if (cameraId != null)
         'deviceId': <String, Object>{'exact': cameraId}
       else if (_request.lens != CameraLens.external)
         'facingMode': <String, Object>{
@@ -273,7 +305,7 @@ class WebSession {
     if (_hasEnded) return;
 
     _release();
-    _onInterrupted(reason, _cameraId);
+    _onInterrupted(reason, _idOf(_camera));
     _report(NativeInterrupted(id, reason));
   }
 

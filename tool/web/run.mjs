@@ -4,8 +4,8 @@
 //   node tool/web/run.mjs --no-build   runs on the build that is there
 //   node tool/web/run.mjs --only codes the checks whose name has this in it
 //
-// Needs Node 24, Chrome (or its path in CHROME), ffmpeg, ffprobe, qrencode and
-// Flutter. Everything it writes goes to /private/tmp/magic-camera-harness.
+// Needs a Mac with Node 24, Chrome (or its path in CHROME), ffmpeg, ffprobe,
+// qrencode and Flutter. It writes to /private/tmp/magic-camera-harness.
 
 import { execFileSync } from 'node:child_process';
 import {

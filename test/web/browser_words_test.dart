@@ -69,6 +69,34 @@ void main() {
     });
   });
 
+  group('the camera that a computer should have opened', () {
+    const CameraDevice front = CameraDevice(
+      id: 'a',
+      name: 'FaceTime HD Camera',
+      lens: CameraLens.front,
+    );
+    const CameraDevice webcam = CameraDevice(
+      id: 'b',
+      name: 'HD Pro Webcam C920',
+      lens: CameraLens.external,
+    );
+    String? better(CameraLens lens, String openId) => betterCamera(
+      const <CameraDevice>[webcam, front],
+      lens: lens,
+      openId: openId,
+    );
+
+    test('is the one that looks to the asked side', () {
+      expect(better(CameraLens.front, 'b'), 'a');
+      expect(better(CameraLens.external, 'a'), 'b');
+    });
+
+    test('is the open one when it does, or when none does', () {
+      expect(better(CameraLens.front, 'a'), isNull);
+      expect(better(CameraLens.back, 'b'), isNull);
+    });
+  });
+
   group('code formats', () {
     test('have a name in the browser and one in zxing, and back', () {
       for (final CodeFormat format in CodeFormat.values) {
@@ -87,8 +115,16 @@ void main() {
       });
     });
 
-    test('a small QR code is a QR code', () {
+    test('have more names in zxing, one per variant', () {
       expect(zxingFormats['MicroQRCode'], CodeFormat.qr);
+      expect(zxingFormats['ITF14'], CodeFormat.itf);
+      expect(zxingFormats['AztecRune'], CodeFormat.aztec);
+      expect(zxingFormats['MicroPDF417'], CodeFormat.pdf417);
+    });
+
+    test('Code 39 is asked for as it is written', () {
+      expect(zxingFormats.nameOf(CodeFormat.code39), 'Code39Std');
+      expect(zxingFormats['Code39'], CodeFormat.code39);
     });
   });
 

@@ -1,6 +1,6 @@
 # Magic Camera Plugin
 
-A camera plugin for Flutter on Android, iOS and macOS: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, `CameraView` and `CameraFrame` for an app's own screen, a ready `CameraPage`, and `FakeCamera` for tests. The web answers "not supported" for now. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer. No Material, Cupertino or wind_kit import: the widgets work in any app.
+A camera plugin for Flutter on Android, iOS, macOS and the web: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, `CameraView` and `CameraFrame` for an app's own screen, a ready `CameraPage`, and `FakeCamera` for tests. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer. No Material, Cupertino or wind_kit import: the widgets work in any app.
 
 **Version:** 1.0.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: an app that adds the package gets no `RECORD_AUDIO` permission.
 
@@ -10,6 +10,7 @@ A camera plugin for Flutter on Android, iOS and macOS: one `CameraSession` that 
 |---------|-------------|
 | `flutter test --coverage`, `flutter analyze --no-fatal-infos`, `dart format .`, `flutter pub publish --dry-run` | Tests, static analysis, format, pre-publish check |
 | `python3 tool/check-docs.py` | Docs gate; run it after any `doc/` change |
+| `node tool/web/run.mjs` | The browser half in a real Chrome with files as the camera's picture, in JavaScript and WebAssembly; `--only <word>` for a part. Run it after a change to `lib/src/web/` or `assets/web/` |
 
 After a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`, `flutter build macos --debug`). The `swiftc` programs in `test/darwin/` test `Geometry`, `FrameGate`, `Picture`, `ModelStore`, `Detector` and `MovieWriter`; `ci.yml` has the commands. Nothing tests a live camera, so try a change to a session on a device or an emulator, on Android in a release build too.
 
@@ -25,9 +26,11 @@ lib/
     ├── detectors/               # camera_detector.dart (every detector, thresholds and label names per platform), presence.dart (there or gone), camera_result.dart
     ├── window/                  # camera_viewport.dart (view to picture and back), camera_window.dart
     ├── ui/                      # camera_view.dart, camera_frame.dart, camera_page.dart (what the page does) with camera_page_layout.dart (how it looks, one method per slot), the styles, texts and default buttons
-    ├── platform/                # camera_platform.dart (interface), native_event.dart, channel_camera_platform.dart, web_camera_platform.dart (stub); default_camera_platform.dart picks `_io` or `_web`
+    ├── platform/                # camera_platform.dart (interface), native_event.dart, channel_camera_platform.dart, web_camera_platform.dart; default_camera_platform.dart picks `_io` or `_web`
+    ├── web/                     # The browser half: web_session.dart (one opening), code_reader.dart and vision_reader.dart (one worker each), web_controls.dart, web_recording.dart; reached through `web_camera_platform.dart` only
     ├── camera_device.dart, camera_failure.dart, camera_picture.dart
-    └── cli/                     # MagicCameraDowelProvider; imports `dart:` and the dowel barrel only
+    └── cli/                     # MagicCameraDowelProvider and `camera:web-vision` (pinned downloads into the app's `web/magic_camera/`); imports `dart:`, the dowel barrel and `package:crypto` only
+assets/web/                      # The two workers and an unchanged zxing-wasm; in web builds only, fetched when a detector needs them
 android/                         # Kotlin: MagicCameraPlugin (channel), CameraSession (one opening, CameraX), Detectors, one reader class per optional ML Kit library, VideoRecording; the manifest with CAMERA; JVM tests in `src/test/`, run with `./gradlew :magic_camera:testDebugUnitTest` in an app
 darwin/                          # iOS and macOS Swift: MagicCameraPlugin (channel), CameraSession (one opening), CaptureCamera (AVFoundation), FramePipeline, Detector, MovieWriter; Package.swift and the podspec
 install.yaml                     # Post-install message only
@@ -90,13 +93,14 @@ Red, green, refactor: write a failing test, the minimum code to pass it, then cl
 
 - `test/support/fake_camera_channel.dart` stands in for both native halves: it holds an answer back with `gates`, fails with `errors`, and reports with any id. Rules of time and place are tested on `Camera.fake()`, as an app would
 - Every rule of time is a `Timer`, so `testWidgets` and `pump` move it. End each test with `session.dispose()`
-- `test/cli/camera_dowel_provider_test.dart` holds the CLI tree to `dart:` and the dowel barrel, and `install.yaml` to the camera steps
+- `test/cli/camera_dowel_provider_test.dart` holds the CLI tree to `dart:`, the dowel barrel and `package:crypto`, and `install.yaml` to the camera steps
 
 ## Key Gotchas
 
 | Mistake | Fix |
 |---------|-----|
-| Importing Flutter or the runtime barrel from `lib/src/cli/` | The dowel dispatcher is pure Dart; only `dart:` and the dowel barrel |
+| Importing Flutter or the runtime barrel from `lib/src/cli/` | The dowel dispatcher is pure Dart; only `dart:`, the dowel barrel and `package:crypto` |
+| Raising MediaPipe in `web_vision_command.dart` to 1.0.0 or later | From there on the engine sends usage metrics to Google; 0.10.35 is the last that does not |
 | Declaring `RECORD_AUDIO` or writing a usage string through `install.yaml` | The app that records sound adds its own; `install.yaml` only lists the steps |
 | `getTransformTo` between two branches of the render tree | It multiplies in the wrong order once one is scaled; go through the screen as `camera_window.dart` does |
 | Relative paths in `pubspec_overrides.yaml` | Use absolute ones; the file is never committed |
@@ -110,6 +114,6 @@ Red, green, refactor: write a failing test, the minimum code to pass it, then cl
 
 ## CI
 
-- `ci.yml`: analyze, format and tests; `Build android`, `Build ios` and `Build macos` build a `flutter create` app with `example/lib/main.dart` against the package by path, the Apple jobs through both `Package.swift` and the podspec
+- `ci.yml`: analyze, format and tests; `Build android`, `Build ios`, `Build macos` and `Build web` build a `flutter create` app with `example/lib/main.dart` against the package by path, the Apple jobs through both `Package.swift` and the podspec, the web job in JavaScript and WebAssembly
 - `changelog.yml`: a PR that changes `lib/`, `android/`, `darwin/` or `install.yaml` must change `CHANGELOG.md` (Dependabot, `release:` and `skip-changelog` are exempt)
 - `docs-link-check.yml`: `tool/check-docs.py` and lychee. `publish.yml`: version stamps, checks, pana 160/160, OIDC publish, GitHub Release, registry sync

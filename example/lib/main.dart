@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:magic_camera/magic_camera.dart';
@@ -9,6 +10,10 @@ const Color _accent = Color(0xFF4F46E5);
 const TextStyle _text = TextStyle(color: _ink, fontSize: 14);
 
 const CameraWindow _codeWindow = CameraWindow.fraction(width: 0.8, height: 0.3);
+const CameraWindow _photoWindow = CameraWindow.fraction(
+  width: 0.8,
+  height: 0.5,
+);
 const CodeDetector _codes = CodeDetector(readWindow: _codeWindow);
 const LabelDetector _food = LabelDetector.food();
 
@@ -47,6 +52,7 @@ class DemoList extends StatelessWidget {
 
   static const List<(String, Widget)> _demos = <(String, Widget)>[
     ('Photo in one call', PhotoDemo()),
+    ('Framed photo', SessionDemo(isFramed: true)),
     ('Code scanner', SessionDemo(detect: <CameraDetector>[_codes])),
     ('Food hint', SessionDemo(detect: <CameraDetector>[_food])),
     ('Own model', SessionDemo(detect: <CameraDetector>[_model])),
@@ -166,6 +172,7 @@ class SessionDemo extends StatefulWidget {
     this.detect = const <CameraDetector>[],
     this.isVideo = false,
     this.isAutomatic = false,
+    this.isFramed = false,
   });
 
   final List<CameraDetector> detect;
@@ -173,6 +180,9 @@ class SessionDemo extends StatefulWidget {
 
   /// Takes a photo once a code was held for a second.
   final bool isAutomatic;
+
+  /// Keeps only what lies in the frame, as for a photo that goes to an AI.
+  final bool isFramed;
 
   @override
   State<SessionDemo> createState() => _SessionDemoState();
@@ -183,12 +193,14 @@ class _SessionDemoState extends State<SessionDemo> {
     detect: widget.detect,
     video: widget.isVideo,
     autoCapture: widget.isAutomatic ? const AutoCapture(on: _codes) : null,
+    cropWindow: widget.isFramed ? _photoWindow : null,
   );
   late final StreamSubscription<CameraEvent> _events;
   final List<String> _log = <String>[];
   String _frames = 'no frame yet';
   int _frameCount = 0;
   bool _hasSound = false;
+  Uint8List? _framed;
 
   @override
   void initState() {
@@ -250,8 +262,14 @@ class _SessionDemoState extends State<SessionDemo> {
   }
 
   Future<void> _capture() => _run(() async {
-    final photo = await _session.capture();
+    final photo = await _session.capture(
+      crop: widget.isFramed ? CameraCrop.window : CameraCrop.none,
+    );
     _add('Photo: ${photo.name}, ${photo.size} bytes');
+    if (!widget.isFramed) return;
+
+    final bytes = await photo.readAsBytes();
+    if (mounted) setState(() => _framed = bytes);
   });
 
   /// Whether a recording is about to start or to end.
@@ -296,16 +314,14 @@ class _SessionDemoState extends State<SessionDemo> {
             child: CameraView(
               session: _session,
               builder: (BuildContext context, CameraState state) =>
-                  detector == null || detector is FrameSampler
+                  !widget.isFramed &&
+                      (detector == null || detector is FrameSampler)
                   ? const SizedBox.shrink()
                   : CameraFrame(
                       session: _session,
                       window: identical(detector, _codes)
                           ? _codeWindow
-                          : const CameraWindow.fraction(
-                              width: 0.8,
-                              height: 0.5,
-                            ),
+                          : _photoWindow,
                       detector: detector,
                     ),
             ),
@@ -373,6 +389,10 @@ class _SessionDemoState extends State<SessionDemo> {
           Text(
             '${_name(detector)}: ${detector is FrameSampler && state.of(detector).issue == null ? _frames : _status(state.of(detector))}',
           ),
+        if (_framed case final Uint8List photo) ...<Widget>[
+          const SizedBox(height: 12),
+          Image.memory(photo, height: 160),
+        ],
         const SizedBox(height: 12),
         for (final String line in _log) Text(line),
       ],

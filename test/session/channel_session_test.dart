@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart' show MagicFile, MagicPlatform;
@@ -293,6 +294,120 @@ void main() {
     comeBack(tester);
     await tester.pump();
     await session.dispose();
+  });
+
+  testWidgets('a dispose keeps no video', (WidgetTester tester) async {
+    final CameraSession session = CameraSession(video: true);
+    final List<CameraEvent> events = <CameraEvent>[];
+    session.events.listen(events.add);
+    await session.start();
+    await session.startRecording();
+    await session.dispose();
+    await tester.pump();
+
+    // A close without a stop before it is what deletes the file.
+    expect(
+      native.methods.skipWhile((String m) => m != 'startRecording').skip(1),
+      <String>['close'],
+    );
+    expect(events.whereType<RecordingFinished>(), isEmpty);
+    expect(events.whereType<RecordingInterrupted>(), isEmpty);
+  });
+
+  testWidgets('detectors change without a restart', (
+    WidgetTester tester,
+  ) async {
+    const FrameSampler frames = FrameSampler();
+    final CameraSession session = CameraSession(
+      detect: <CameraDetector>[codes],
+    );
+    final List<CameraEvent> events = <CameraEvent>[];
+    session.events.listen(events.add);
+    await session.start();
+    await native.code('one');
+
+    await session.setDetectors(<CameraDetector>[frames, codes]);
+    final List<Map<Object?, Object?>> sent =
+        (native.lastOf('setDetectors')['detectors']! as List<Object?>).cast();
+    expect(
+      sent.map((Map<Object?, Object?> detector) => detector['kind']),
+      <String>['frames', 'codes'],
+    );
+    expect(sent.last['key'], native.keyOf('codes'));
+    expect(native.methods.where((String m) => m == 'open'), hasLength(1));
+    expect(native.methods, isNot(contains('close')));
+
+    // The one that stayed did not forget what it saw.
+    await native.code('one');
+    await tester.pump();
+    expect(events.whereType<CodeEntered>(), hasLength(1));
+    expect(session.state.value.of(codes).isPresent, isTrue);
+
+    await session.setDetectors(<CameraDetector>[frames]);
+    await native.code('two');
+    await tester.pump();
+    expect(events.whereType<CodeEntered>(), hasLength(1));
+    expect(session.detectors, <CameraDetector>[frames]);
+
+    await session.dispose();
+  });
+
+  testWidgets('a detector that rests during a recording says so', (
+    WidgetTester tester,
+  ) async {
+    final CameraSession session = CameraSession(
+      detect: <CameraDetector>[codes],
+      video: true,
+    );
+    final List<CameraEvent> events = <CameraEvent>[];
+    session.events.listen(events.add);
+    await session.start();
+    await native.code('one');
+
+    Future<void> report(String? reason) =>
+        native.report('detector', <String, Object?>{
+          'id': native.lastId,
+          'detector': native.keyOf('codes'),
+          'reason': reason,
+        });
+    await report('pausedWhileRecording');
+    expect(
+      session.state.value.of(codes).issue,
+      DetectorIssue.pausedWhileRecording,
+    );
+    expect(session.state.value.of(codes).isPresent, isFalse);
+
+    await report(null);
+    await tester.pump();
+    expect(session.state.value.of(codes).issue, isNull);
+    expect(
+      events.whereType<DetectorIssueChanged>().map(
+        (DetectorIssueChanged event) => event.issue,
+      ),
+      <DetectorIssue?>[DetectorIssue.pausedWhileRecording, null],
+    );
+    await native.code('one');
+    await tester.pump();
+    expect(events.whereType<CodeEntered>(), hasLength(2));
+
+    await session.dispose();
+  });
+
+  test('phones, tablets and Macs have a camera, other systems do not', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    expect(
+      TargetPlatform.values.where((TargetPlatform platform) {
+        debugDefaultTargetPlatformOverride = platform;
+
+        return Camera.isSupported;
+      }),
+      <TargetPlatform>[
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.macOS,
+      ],
+    );
   });
 
   testWidgets('no camera on tvOS, and nothing is asked', (

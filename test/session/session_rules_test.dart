@@ -214,6 +214,43 @@ void main() {
       });
     }
 
+    testWidgets('adds up the food classes of the web from 0.1', (
+      WidgetTester tester,
+    ) async {
+      // The rule for the browser, on the platform that the test runs as.
+      final LabelDetector web = LabelDetector(
+        android: const LabelDetector.food().web,
+      );
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[web]),
+      );
+
+      await film(
+        tester,
+        () => camera.seeLabels(<String, double>{
+          'pizza': 0.05,
+          'burrito': 0.04,
+          'plate': 0.9,
+        }),
+        6,
+      );
+      expect(session.state.value.of(web).isPresent, isFalse);
+
+      await film(
+        tester,
+        () =>
+            camera.seeLabels(<String, double>{'pizza': 0.07, 'burrito': 0.04}),
+        6,
+      );
+      expect(session.state.value.of(web).label!.name, 'pizza');
+      expect(
+        session.state.value.of(web).label!.confidence,
+        closeTo(0.11, 1e-9),
+      );
+
+      await session.dispose();
+    });
+
     testWidgets('appears after 300 ms and is gone after 600 ms', (
       WidgetTester tester,
     ) async {

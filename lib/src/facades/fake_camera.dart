@@ -1,0 +1,446 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:magic/magic.dart' show MagicFile;
+
+import '../camera_device.dart';
+import '../camera_failure.dart';
+import '../camera_picture.dart';
+import '../detectors/camera_result.dart';
+import '../platform/camera_platform.dart';
+import '../platform/native_event.dart';
+import '../session/camera_phase.dart';
+
+/// The camera of a test, from `Camera.fake()`.
+///
+/// Each `see` is one analysed frame, and the rules of time run as on a device:
+/// food is present after two frames with `appearAfter` between them. In a
+/// widget test `pump` moves that time.
+class FakeCamera {
+  FakeCamera({
+    bool supported = true,
+    CameraPermission permission = CameraPermission.granted,
+    CameraPermission microphone = CameraPermission.granted,
+    Duration openingTime = Duration.zero,
+  }) : _platform = _FakePlatform(
+         isSupported: supported,
+         camera: permission,
+         microphone: microphone,
+         openingTime: openingTime,
+       );
+
+  final _FakePlatform _platform;
+
+  @internal
+  CameraPlatform get platform => _platform;
+
+  // ---------------------------------------------------------------------------
+  // What the device is
+  // ---------------------------------------------------------------------------
+
+  /// A back and a front camera at first.
+  set cameras(List<CameraDevice> cameras) => _platform.devices = cameras;
+
+  /// Everything at first.
+  set abilities(CameraAbilities abilities) => _platform.abilities = abilities;
+
+  /// The upright picture in pixels, 1080 by 1920 at first.
+  set pictureSize(Size size) => _platform.pictureSize = size;
+
+  /// Makes every opening fail from now on, null for none.
+  set openFailure(CameraFailure? failure) => _platform.openFailure = failure;
+
+  /// What a capture answers from now on.
+  set photo(MagicFile photo) => _platform.photo = photo;
+
+  /// Makes every capture fail from now on, null for none.
+  set captureFailure(CameraFailure? failure) =>
+      _platform.captureFailure = failure;
+
+  /// What a recording answers from now on, null for one that is not playable.
+  set video(MagicFile? video) => _platform.video = video;
+
+  /// What `Camera.read` finds in every photo. [issue] keeps every detector from
+  /// looking.
+  void setStored({
+    List<CameraCode> codes = const <CameraCode>[],
+    Map<String, double> labels = const <String, double>{},
+    DetectorIssue? issue,
+  }) {
+    _platform
+      ..storedCodes = codes
+      ..storedLabels = labels
+      ..storedIssue = issue;
+  }
+
+  // ---------------------------------------------------------------------------
+  // What the camera sees
+  // ---------------------------------------------------------------------------
+
+  /// One frame with a single code in the middle of the picture, or at [bounds]
+  /// of it.
+  void seeCode(
+    String value, {
+    CodeFormat format = CodeFormat.qr,
+    Rect bounds = const Rect.fromLTWH(0.25, 0.25, 0.5, 0.5),
+  }) => seeCodes(<CameraCode>[
+    CameraCode(value: value, format: format, bounds: bounds),
+  ]);
+
+  void seeCodes(List<CameraCode> codes) =>
+      _platform.see(DetectorKind.codes, codes: codes);
+
+  /// One frame for the `LabelDetector`s, with confidences by the platform's
+  /// own label.
+  void seeLabels(Map<String, double> labels) =>
+      _platform.see(DetectorKind.labels, labels: _labels(labels));
+
+  /// One frame that `LabelDetector.food()` takes for food on every platform.
+  void seeFood() =>
+      seeLabels(<String, double>{if (kIsWeb) 'pizza': 1 else 'food': 1});
+
+  /// One frame for the `ModelDetector`s.
+  void seeClasses(Map<String, double> classes) =>
+      _platform.see(DetectorKind.model, labels: _labels(classes));
+
+  /// One frame with nothing in it, for every detector.
+  void seeNothing() {
+    seeCodes(const <CameraCode>[]);
+    seeLabels(const <String, double>{});
+    seeClasses(const <String, double>{});
+  }
+
+  /// One frame for the `FrameSampler`s.
+  void sendFrame(Uint8List bytes, {Size size = const Size(720, 1280)}) =>
+      _platform.sendFrame(bytes, size);
+
+  // ---------------------------------------------------------------------------
+  // What happens to the camera
+  // ---------------------------------------------------------------------------
+
+  /// Takes the camera away, as a call or a pulled plug does.
+  void interrupt(CameraInterruption reason) => _platform.interrupt(reason);
+
+  /// Tells that the cause of the last [interrupt] is gone.
+  void endInterruption() => _platform.endInterruption();
+
+  /// Stops the detectors of [kind] for [issue], or lets them run for null.
+  void setIssue(DetectorKind kind, DetectorIssue? issue) =>
+      _platform.setIssue(kind, issue);
+
+  /// Turns the picture, as a turned device does.
+  void turn(Size size) => _platform.turn(size);
+
+  // ---------------------------------------------------------------------------
+  // What the app did
+  // ---------------------------------------------------------------------------
+
+  bool get isOpen => _platform.request != null;
+
+  bool get isRecording => _platform.isRecording;
+
+  /// The camera that is open, or was last.
+  CameraLens? get lens => _platform.lens;
+
+  /// How often the camera was opened.
+  int get timesOpened => _platform.timesOpened;
+
+  /// Every photo that was asked for.
+  List<CaptureRequest> get captures =>
+      List<CaptureRequest>.unmodifiable(_platform.captures);
+
+  void assertOpen() => _check(isOpen, 'The camera is closed.');
+
+  void assertClosed() => _check(!isOpen, 'The camera is open.');
+
+  void assertCaptured([int times = 1]) => _check(
+    captures.length == times,
+    'Expected $times photos and ${captures.length} were taken.',
+  );
+
+  void assertNothingCaptured() => assertCaptured(0);
+
+  static void _check(bool holds, String message) {
+    if (!holds) throw AssertionError(message);
+  }
+
+  static List<CameraLabel> _labels(Map<String, double> labels) => <CameraLabel>[
+    for (final MapEntry<String, double> label in labels.entries)
+      CameraLabel(label.key, label.value),
+  ];
+}
+
+class _FakePlatform implements CameraPlatform {
+  _FakePlatform({
+    required this.isSupported,
+    required this.camera,
+    required this.microphone,
+    required this.openingTime,
+  });
+
+  @override
+  final bool isSupported;
+
+  final CameraPermission camera;
+  final CameraPermission microphone;
+  final Duration openingTime;
+
+  List<CameraDevice> devices = const <CameraDevice>[
+    CameraDevice(id: 'back', name: 'Back', lens: CameraLens.back),
+    CameraDevice(id: 'front', name: 'Front', lens: CameraLens.front),
+  ];
+  CameraAbilities abilities = const CameraAbilities(
+    torch: true,
+    flash: true,
+    focusPoint: true,
+    focusLock: true,
+    video: true,
+    maxZoom: 8,
+    minExposure: -2,
+    maxExposure: 2,
+  );
+  Size pictureSize = const Size(1080, 1920);
+  CameraFailure? openFailure;
+  CameraFailure? captureFailure;
+  MagicFile photo = MagicFile(
+    name: 'photo.jpg',
+    mimeType: 'image/jpeg',
+    bytes: Uint8List.fromList(const <int>[0xFF, 0xD8, 0xFF, 0xD9]),
+  );
+  MagicFile? video = MagicFile(
+    name: 'video.mp4',
+    mimeType: 'video/mp4',
+    bytes: Uint8List(0),
+  );
+  List<CameraCode> storedCodes = const <CameraCode>[];
+  Map<String, double> storedLabels = const <String, double>{};
+  DetectorIssue? storedIssue;
+
+  /// What the camera is open for, null while it is closed.
+  OpenRequest? request;
+
+  List<DetectorRequest> _detectors = const <DetectorRequest>[];
+  int? _interrupted;
+  Timer? _longest;
+
+  bool isRecording = false;
+  CameraLens? lens;
+  int timesOpened = 0;
+  final List<CaptureRequest> captures = <CaptureRequest>[];
+
+  final StreamController<NativeEvent> _events =
+      StreamController<NativeEvent>.broadcast(sync: true);
+
+  @override
+  Stream<NativeEvent> get events => _events.stream;
+
+  int get _id {
+    final OpenRequest? request = this.request;
+    if (request == null) throw StateError('No session has the camera open.');
+
+    return request.id;
+  }
+
+  // ---------------------------------------------------------------------------
+  // What the test reports
+  // ---------------------------------------------------------------------------
+
+  void see(
+    DetectorKind kind, {
+    List<CameraCode> codes = const <CameraCode>[],
+    List<CameraLabel> labels = const <CameraLabel>[],
+  }) {
+    for (final String key in _keysOf(kind)) {
+      _events.add(
+        NativeResult(_id, NativeReading(key, codes: codes, labels: labels)),
+      );
+    }
+  }
+
+  void sendFrame(Uint8List bytes, Size size) {
+    for (final String key in _keysOf(DetectorKind.frames)) {
+      _events.add(NativeFrame(_id, detector: key, bytes: bytes, size: size));
+    }
+  }
+
+  void setIssue(DetectorKind kind, DetectorIssue? issue) {
+    for (final String key in _keysOf(kind)) {
+      _events.add(NativeDetectorIssue(_id, key, issue));
+    }
+  }
+
+  /// A copy, since the app may change its detectors from an event.
+  List<String> _keysOf(DetectorKind kind) {
+    _id;
+
+    return <String>[
+      for (final DetectorRequest detector in _detectors)
+        if (detector.kind == kind) detector.key,
+    ];
+  }
+
+  void turn(Size size) {
+    pictureSize = size;
+    _events.add(
+      NativePicture(_id, size: size, quarterTurns: 0, mirrored: false),
+    );
+  }
+
+  void interrupt(CameraInterruption reason) {
+    final int id = _interrupted = _id;
+    if (isRecording) _endRecording(isInterrupted: true);
+    request = null;
+    _events.add(NativeInterrupted(id, reason));
+  }
+
+  void endInterruption() {
+    final int? id = _interrupted;
+    if (id == null) throw StateError('The camera was not interrupted.');
+
+    _interrupted = null;
+    _events.add(NativeResumable(id));
+  }
+
+  void _endRecording({required bool isInterrupted}) {
+    _forgetRecording();
+    _events.add(NativeRecorded(_id, file: video, isInterrupted: isInterrupted));
+  }
+
+  void _forgetRecording() {
+    isRecording = false;
+    _longest?.cancel();
+    _longest = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // What the session asks
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<void> reset() async {}
+
+  @override
+  Future<List<CameraDevice>> cameras() async => devices;
+
+  @override
+  Future<CameraPermission> permission(
+    CameraPermissionKind kind, {
+    required bool ask,
+  }) async => switch (kind) {
+    CameraPermissionKind.camera => camera,
+    CameraPermissionKind.microphone => microphone,
+  };
+
+  @override
+  Future<CameraPicture> open(OpenRequest request) async {
+    if (openingTime > Duration.zero) {
+      await Future<void>.delayed(openingTime);
+    }
+    if (camera == CameraPermission.denied) {
+      throw const CameraException(CameraFailure.denied);
+    }
+    final CameraFailure? failure = openFailure;
+    if (failure != null) throw CameraException(failure);
+
+    this.request = request;
+    _detectors = request.detectors;
+    lens = devices
+        .where((CameraDevice device) => device.id == request.cameraId)
+        .map((CameraDevice device) => device.lens)
+        .firstOrNull;
+    lens ??= request.lens;
+    timesOpened++;
+
+    return CameraPicture(
+      size: pictureSize,
+      cameraId: request.cameraId ?? lens!.name,
+      lens: lens!,
+      abilities: abilities,
+    );
+  }
+
+  @override
+  Future<void> close(int id) async {
+    if (request?.id != id) return;
+
+    _forgetRecording();
+    request = null;
+  }
+
+  @override
+  Future<void> setDetectors(int id, List<DetectorRequest> detectors) async =>
+      _detectors = detectors;
+
+  @override
+  Future<void> set(
+    int id, {
+    bool? torch,
+    double? zoom,
+    double? exposure,
+    Offset? focus,
+    bool? focusLocked,
+  }) async {
+    final bool isUnsupported =
+        (torch != null && !abilities.torch) ||
+        (zoom != null && !abilities.zoom) ||
+        (exposure != null && !abilities.exposure) ||
+        (focus != null && !abilities.focusPoint) ||
+        (focusLocked != null && !abilities.focusLock);
+    if (isUnsupported) throw const CameraException(CameraFailure.unsupported);
+  }
+
+  @override
+  Future<MagicFile> capture(int id, CaptureRequest request) async {
+    captures.add(request);
+    final CameraFailure? failure = captureFailure;
+    if (failure != null) throw CameraException(failure);
+
+    return photo;
+  }
+
+  @override
+  Future<void> startRecording(
+    int id, {
+    required bool audio,
+    Duration? maxDuration,
+  }) async {
+    if (audio && microphone != CameraPermission.granted) {
+      throw const CameraException(CameraFailure.microphoneDenied);
+    }
+
+    isRecording = true;
+    if (maxDuration != null) {
+      _longest = Timer(maxDuration, () => _endRecording(isInterrupted: false));
+    }
+  }
+
+  @override
+  Future<MagicFile> stopRecording(int id) async {
+    _forgetRecording();
+    final MagicFile? video = this.video;
+    if (video == null) throw const CameraException(CameraFailure.failed);
+
+    return video;
+  }
+
+  @override
+  Future<List<NativeReading>> read(
+    MagicFile file,
+    List<DetectorRequest> detectors,
+  ) async => <NativeReading>[
+    for (final DetectorRequest detector in detectors)
+      storedIssue != null
+          ? NativeReading(detector.key, issue: storedIssue)
+          : detector.kind == DetectorKind.codes
+          ? NativeReading(detector.key, codes: storedCodes)
+          : NativeReading(
+              detector.key,
+              labels: FakeCamera._labels(storedLabels),
+            ),
+  ];
+
+  @override
+  Widget buildPreview(int id, CameraPicture picture) =>
+      const ColoredBox(color: Color(0xFF000000), child: SizedBox.expand());
+}

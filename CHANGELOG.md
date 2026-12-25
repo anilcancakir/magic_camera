@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-25
+
 ### Added
 
 - The Dart side of the camera. Requires Dart 3.13 and Flutter 3.47. tvOS, Windows and Linux answer that they are not supported.

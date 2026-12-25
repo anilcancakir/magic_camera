@@ -28,7 +28,7 @@ lib/
     ├── platform/                # camera_platform.dart (interface), native_event.dart, channel_camera_platform.dart, web_camera_platform.dart (stub); default_camera_platform.dart picks `_io` or `_web`
     ├── camera_device.dart, camera_failure.dart, camera_picture.dart
     └── cli/                     # MagicCameraDowelProvider; imports `dart:` and the dowel barrel only
-android/                         # Kotlin: MagicCameraPlugin, and the manifest with CAMERA
+android/                         # Kotlin: MagicCameraPlugin (channel), CameraSession (one opening, CameraX), Detectors, one reader class per optional ML Kit library, VideoRecording; the manifest with CAMERA; JVM tests in `src/test/`, run with `./gradlew :magic_camera:testDebugUnitTest` in an app
 darwin/                          # iOS and macOS Swift: MagicCameraPlugin (channel), CameraSession (one opening), CaptureCamera (AVFoundation), FramePipeline, Detector, MovieWriter; Package.swift and the podspec
 install.yaml                     # Post-install message only
 example/                         # One page; `flutter create` adds the platform folders

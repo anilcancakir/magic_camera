@@ -8,7 +8,6 @@ What Android, iOS, macOS and the web do and do not do, the picture sizes, the pe
 - [iOS and macOS](#apple)
 - [Web](#web)
 - [Permissions](#permissions)
-- [Verification Status](#verification-status)
 - [Related Documentation](#related-documentation)
 
 <a name="support"></a>
@@ -95,13 +94,6 @@ The camera needs HTTPS or `localhost`, in JavaScript and WebAssembly builds. Pre
 | `RECORD_AUDIO` | Never from this package. An app that records sound adds its own |
 
 iOS and macOS need `NSCameraUsageDescription`, a sandboxed macOS app the camera entitlement, and sound needs the microphone string and entitlement, see [Installation](../getting-started/installation.md). A browser asks itself.
-
-<a name="verification-status"></a>
-## Verification Status
-
-- iPhone 11 and Lenovo Tab M10 (3rd generation, Android 12), by hand: photos, a framed photo, codes, food, automatic capture, video that ends at its longest duration or in the background, both cameras in every rotation, and the ready page.
-- MacBook and Chrome on a Mac: photos, a framed photo, video and frames from a real camera; codes and food only from pictures.
-- Not tried yet: an iPad, an Android phone, Safari and Firefox.
 
 <a name="related-documentation"></a>
 ## Related Documentation

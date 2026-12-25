@@ -21,7 +21,7 @@ lib/
 ├── cli.dart                     # Flutter-free barrel: the dowel provider only
 └── src/
     └── cli/                     # MagicCameraDowelProvider; imports `dart:` and the dowel barrel only
-android/                         # Kotlin: MagicCameraPlugin, and the manifest with CAMERA
+android/                         # Kotlin: MagicCameraPlugin (channel), CameraSession (one opening, CameraX), Detectors, one reader class per optional ML Kit library, VideoRecording; the manifest with CAMERA; JVM tests in `src/test/`, run with `./gradlew :magic_camera:testDebugUnitTest` in an app
 darwin/                          # iOS and macOS Swift: MagicCameraPlugin, Package.swift and the podspec
 install.yaml                     # Post-install message only
 example/                         # One page; `flutter create` adds the platform folders

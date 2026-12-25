@@ -12,15 +12,20 @@ topics:
   - video
   - magic
 
+# The browser works and is left out, as in `magic`: pub.dev holds a package that
+# lists it to WASM, and finds a `dart:io` import in `magic` that a browser build
+# never compiles.
+platforms:
+  android:
+  ios:
+  macos:
+
 environment:
   sdk: ">=3.13.0 <4.0.0"
   flutter: ">=3.47.0"
 
 dependencies:
   flutter:
-    sdk: flutter
-  # The type that the web entry below registers with.
-  flutter_web_plugins:
     sdk: flutter
   # Runs install.yaml through `dart run magic:dowel plugin:install`. The runtime
   # barrel never imports it.
@@ -60,7 +65,3 @@ flutter:
       macos:
         pluginClass: MagicCameraPlugin
         sharedDarwinSource: true
-      # Registers nothing, and tells pub.dev that the package runs on the web.
-      web:
-        pluginClass: MagicCameraWeb
-        fileName: src/web/magic_camera_web.dart

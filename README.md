@@ -72,6 +72,8 @@ The page has a shutter, torch, flash, camera switch and close button, where the 
 
 ## A code scanner
 
+On Android this needs `magic_camera.codes=true` ([below](#optional-libraries-on-android)).
+
 ```dart
 import 'package:flutter/widgets.dart';
 import 'package:magic_camera/magic_camera.dart';
@@ -202,11 +204,11 @@ The slots are `closeBuilder`, `torchBuilder`, `flashBuilder`, `switchBuilder`, `
 
 ## Optional libraries on Android
 
-The code scanner and classifiers of Android are ML Kit libraries. Switch them in the app's `android/gradle.properties`:
+The code scanner and classifiers of Android are ML Kit libraries, and none ships until the app turns it on in its `android/gradle.properties`, for example with `magic_camera.codes=true`:
 
 | Property | Default | Brings |
 |---|---|---|
-| `magic_camera.codes` | `true` | Bar code and QR code reading |
+| `magic_camera.codes` | `false` | `CodeDetector`: bar codes and QR codes |
 | `magic_camera.labels` | `false` | `LabelDetector`, `LabelDetector.food()` |
 | `magic_camera.model` | `false` | `ModelDetector` with your `.tflite` |
 
@@ -218,7 +220,7 @@ A detector whose library is off answers `DetectorIssue.missingLibrary`. A releas
 |---|---|
 | `CAMERA` | Merged in from the package |
 | `ACCESS_NETWORK_STATE` | Merged in by the CameraX libraries, whatever the switches say |
-| `INTERNET` | Merged in by ML Kit once a switch is on, and `codes` is on by default |
+| `INTERNET` | Merged in by ML Kit once a switch is on |
 | `RECORD_AUDIO` | Never declared by this package. An app that records sound adds its own, with `NSMicrophoneUsageDescription` on iOS and macOS and the `com.apple.security.device.audio-input` entitlement on macOS |
 
 ## Platforms

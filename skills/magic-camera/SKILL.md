@@ -21,7 +21,7 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 
 1. iOS: add `NSCameraUsageDescription` to `ios/Runner/Info.plist`. The system ends an app that asks without it.
 2. macOS: add it to `macos/Runner/Info.plist`, and `com.apple.security.device.camera` to both entitlement files.
-3. Android: nothing for the camera. ML Kit libraries are switched in `android/gradle.properties`: `magic_camera.codes` (on), `magic_camera.labels` (off), `magic_camera.model` (off). A detector whose library is off answers `DetectorIssue.missingLibrary`.
+3. Android: nothing for the camera. Every ML Kit library is off by default; turn on what the app uses in `android/gradle.properties`: `magic_camera.codes=true` for `CodeDetector`, `magic_camera.labels=true` for `LabelDetector`, `magic_camera.model=true` for `ModelDetector`. A detector whose library is off answers `DetectorIssue.missingLibrary`.
 4. Web: HTTPS or `localhost`. Codes need nothing. For `LabelDetector` and `ModelDetector` run `dart run magic:dowel install` (not in a Magic app that ran `magic:install`), then `plugin:install magic_camera`, then `camera:web-vision`.
 
 ## Rules

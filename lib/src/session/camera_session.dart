@@ -880,6 +880,8 @@ class CameraSession {
 
     await _adjust(
       focus: viewport.pointToPicture(point),
+      // Without it Apple and the browsers take the lock off.
+      focusLocked: _controls.focusLocked ? true : null,
       then: (CameraControls now) => now,
     );
   }

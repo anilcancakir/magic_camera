@@ -55,6 +55,33 @@ void main() {
     await session.dispose();
   });
 
+  testWidgets('a focus lock outlives a new focus point', (
+    WidgetTester tester,
+  ) async {
+    final CameraSession session = CameraSession(
+      detect: <CameraDetector>[codes],
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CameraView(session: session),
+      ),
+    );
+    await session.start();
+    await tester.pump();
+
+    await session.focusOn(const Offset(400, 300));
+    expect(native.lastOf('set').containsKey('focusLocked'), isFalse);
+
+    await session.lockFocus(true);
+    await session.focusOn(const Offset(400, 300));
+    expect(native.lastOf('set')['focus'], isNotNull);
+    expect(native.lastOf('set')['focusLocked'], isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    await session.dispose();
+  });
+
   testWidgets('a report about another opening is dropped', (
     WidgetTester tester,
   ) async {

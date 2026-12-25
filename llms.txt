@@ -36,7 +36,7 @@ Future<void> takePhoto(BuildContext context) async {
 - Events: `PhaseChanged`, `CameraResumable`, `CodeEntered`, `CodeLeft`, `LabelAppeared`, `LabelLeft`, `FrameSampled(detector, bytes, size)`, `DetectorIssueChanged`, `AutoCaptured`, `AutoCaptureFailed`, and the recording ones.
 - `CodeDetector({formats (all 13), leaveAfter: 900 ms, readWindow, every: 100 ms})`, formats `qr, ean13, ean8, upcA, upcE, code128, code39, code93, itf, codabar, dataMatrix, pdf417, aztec`; UPC-A is `upcA` with 12 digits when asked for, else `ean13`.
 - `LabelDetector({apple, android, web: LabelRule(labels, threshold:, sum:), appearAfter: 300 ms, leaveAfter: 600 ms, every: 200 ms})` and `LabelDetector.food()`.
-- `ModelDetector({apple: '.mlmodel' asset, android: '.tflite' asset, web: '.tflite' URL, labels, match, threshold: 0.5})`: a classifier only. On iOS and macOS `labels` is not used for a model without class labels; outputs are named `"0"`, `"1"`.
+- `ModelDetector({apple: '.mlmodel' asset, android: '.tflite' asset, web: '.tflite' URL, labels, match, threshold: 0.5})`: a classifier only. `labels` names the outputs of a file that carries no names; without either a label has an empty `name` and its `index`.
 - `FrameSampler({every: 1 s, maxSide: 720, quality: 70})`: without one no frame reaches Dart.
 - `AutoCapture({on: detector, hold: 1 s, crop, maxSide, quality, flash, mirror})`, off unless given.
 - `setDetectors(list)` changes them without a restart; `mute(detector, muted: true)`. Detectors are told apart by identity.

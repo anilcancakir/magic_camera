@@ -104,7 +104,7 @@ const ModelDetector ripe = ModelDetector(
 );
 ```
 
-A `ModelDetector` is a classifier of the whole picture, not an object detector. `apple` is the asset key of an `.mlmodel`, `android` the asset key of a `.tflite`, and `web` the URL of a `.tflite`, resolved from where the app starts (Flutter serves an asset at `assets/<key>`). A platform without a file does not run and says `unsupportedPlatform`. `labels` names the outputs of a file that carries no names, in their order. On iOS and macOS an output without class labels is named by its position (`"0"`, `"1"`) and `labels` is not used, so `match` takes those names there. `match` limits which classes count: a model with a class for "none of it" needs it. The strongest matched class at or above `threshold` is the label.
+A `ModelDetector` is a classifier of the whole picture, not an object detector. `apple` is the asset key of an `.mlmodel`, `android` the asset key of a `.tflite`, and `web` the URL of a `.tflite`, resolved from where the app starts (Flutter serves an asset at `assets/<key>`). A platform without a file does not run and says `unsupportedPlatform`. `labels` names the outputs of a file that carries no names, in their order; without either a label has an empty `name` and its `index`. `match` limits which classes count: a model with a class for "none of it" needs it. The strongest matched class at or above `threshold` is the label.
 
 The model is loaded at `start`. A file that is missing or does not load answers `modelFailed` and is tried again at the next start only. Apple compiles the model once and keeps it, keyed by its content. On Android a model needs `magic_camera.model=true`, on the web the [web set-up](../getting-started/installation.md#web).
 

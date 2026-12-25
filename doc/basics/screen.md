@@ -73,7 +73,7 @@ Future<void> recordClip(BuildContext context) async {
 
 A photo from the shutter or `AutoCapture`, and a video that ends (an interruption too), go to `onCapture`, or pop the route with the file. A detector never closes the page. A tall page has its buttons at the bottom, a wide one at the side.
 
-A denied, unavailable or interrupted camera shows the message of `CameraTexts` with a `retry` button that calls `session.start()`; a platform without a camera gets no button. The default buttons take the focus and answer Space and Enter; in a browser only Space.
+A denied, unavailable or interrupted camera shows the message of `CameraTexts` with a `retry` button that calls `session.start()`; a platform without a camera gets no button. The default buttons take the focus and answer Space and Enter.
 
 <a name="slots"></a>
 ## Slots

@@ -36,7 +36,7 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 8. A photo or video is a `MagicFile` in the cache directory; copy what you keep. On the web it has no `path`, read its bytes.
 9. A `CameraPage` with your own `session` neither starts nor disposes it.
 10. A scanner that pushes its own `Route<String>` removes the shutter (`shutterBuilder: CameraPage.removed`), or gives `onCapture`: the page would pop the route with a `MagicFile`.
-11. Your own model is a classifier: `.mlmodel` on Apple, `.tflite` on Android and web. On iOS and macOS `ModelDetector.labels` is not used for a model without class labels, its outputs are named `"0"`, `"1"`.
+11. Your own model is a classifier: `.mlmodel` on Apple, `.tflite` on Android and web. Give `ModelDetector.labels` when the file carries no class names, or every label has an empty name and only its `index`.
 12. In tests use `testWidgets` with `pump`, and `tearDown(Camera.unfake)`.
 
 ## Recipes

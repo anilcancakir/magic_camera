@@ -96,7 +96,7 @@ final class CaptureCamera {
     turn(to: angle)
 
     if let device = device {
-      // The preset has chosen the format by now, which decides the sizes of a photo.
+      // On iOS the preset has chosen the format by now, which decides the sizes of a photo.
       takeLargePhotos(of: device)
 
       // A camera keeps what its last user set.
@@ -155,7 +155,11 @@ final class CaptureCamera {
     // A sensor of 48 megapixels takes seconds for them all: those are for `max`.
     let sizes = device.activeFormat.supportedMaxPhotoDimensions.sorted { $0.width < $1.width }
     let modest = sizes.last { $0.width <= 4300 } ?? sizes.first
-    if let size = takesLargestPhotos ? sizes.last : modest { photos.maxPhotoDimensions = size }
+    guard let size = takesLargestPhotos ? sizes.last : modest else { return }
+
+    // Setting it again would build the running pipeline anew.
+    let now = photos.maxPhotoDimensions
+    if now.width != size.width || now.height != size.height { photos.maxPhotoDimensions = size }
   }
 
   // MARK: - Abilities and controls
@@ -255,8 +259,8 @@ final class CaptureCamera {
 
   /// Answers the photo as the camera wrote it, on any queue.
   func takePhoto(flash: String, _ answer: @escaping Answer<Data>) {
-    guard let connection = photos.connection(with: .video), connection.isActive,
-      session.isRunning
+    guard let device = device, let connection = photos.connection(with: .video),
+      connection.isActive, session.isRunning
     else {
       answer(.failure(.closed))
       return
@@ -268,6 +272,10 @@ final class CaptureCamera {
       answer(.failure(CameraError(.unsupported, "This camera has no flash.")))
       return
     }
+
+    // A Mac takes up the format of the preset only once the camera runs. Until then it
+    // has that of its last user, whose sizes end the app here.
+    takeLargePhotos(of: device)
 
     let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
     if #available(iOS 16.0, macOS 13.0, *) {

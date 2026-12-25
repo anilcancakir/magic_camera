@@ -27,17 +27,23 @@ Iterable<String> _cliTreeImportTargets() {
 }
 
 void main() {
-  test('the provider contributes no commands', () {
-    expect(MagicCameraDowelProvider().commands(), isEmpty);
+  test('the provider contributes camera:web-vision', () {
+    expect(
+      MagicCameraDowelProvider().commands().map(
+        (DowelCommand command) => command.name,
+      ),
+      <String>['camera:web-vision'],
+    );
   });
 
   // The dowel dispatcher is a pure Dart process: one import that reaches the UI
   // toolkit, directly or through the runtime barrel, breaks every command.
-  test('the CLI tree imports only dart: and the dowel barrel', () {
+  test('the CLI tree imports only dart:, the dowel barrel and crypto', () {
     for (final String target in _cliTreeImportTargets()) {
       final bool allowed =
           target.startsWith('dart:') ||
           target == 'package:dowel/dowel.dart' ||
+          target == 'package:crypto/crypto.dart' ||
           !target.contains(':');
 
       expect(allowed, isTrue, reason: target);

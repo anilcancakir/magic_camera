@@ -44,7 +44,8 @@ jobs:
           fail_ci_if_error: false
 
   # The Dart tests reach no native code, so only a real build notices Kotlin or
-  # Swift that does not compile.
+  # Swift that does not compile. The same goes for the browser half: the
+  # analyser passes conversions to JavaScript that both web compilers refuse.
   native:
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
@@ -61,6 +62,9 @@ jobs:
           - platform: macos
             os: macos-latest
             build: flutter build macos --debug
+          - platform: web
+            os: ubuntu-latest
+            build: flutter build web && flutter build web --wasm
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,7 +124,7 @@ jobs:
       # `magic` brings `app_settings`, which has no podspec from 8.0.0 on, so an
       # app that uses CocoaPods pins the version before.
       - name: Build it through CocoaPods
-        if: matrix.platform != 'android'
+        if: runner.os == 'macOS'
         working-directory: ${{ runner.temp }}/app
         run: |
           flutter config --no-enable-swift-package-manager

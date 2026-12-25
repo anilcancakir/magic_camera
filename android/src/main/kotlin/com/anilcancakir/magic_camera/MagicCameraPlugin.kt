@@ -51,6 +51,9 @@ class MagicCameraPlugin :
 
     private val work = singleThread("magic_camera work")
 
+    /** Apart from [work]: a model that loads would hold up the photos and videos of a session. */
+    private val reads = singleThread("magic_camera reads")
+
     private var activity: Activity? = null
 
     private var current: CameraSession? = null
@@ -278,7 +281,7 @@ class MagicCameraPlugin :
     // Stored photos
     // ---------------------------------------------------------------------------
 
-    /** Reads a photo with one detector after the other, each closed before the next is made. */
+    /** Reads a photo with one detector after the other. */
     private fun read(
         call: MethodCall,
         result: MethodChannel.Result,
@@ -286,7 +289,7 @@ class MagicCameraPlugin :
         val specs = call.detectors.filter { it.kind != DetectorKind.FRAMES }
         val path = call.argument<String>("path")
         val bytes = call.argument<ByteArray>("bytes")
-        work.execute {
+        reads.execute {
             try {
                 val photo = Picture.Photo(decodePhoto(bytes ?: File(path!!).readBytes()))
                 val readings = specs.map { read(photo, it) }

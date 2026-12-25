@@ -44,18 +44,18 @@ internal class Readers {
         // The first of an answer and a throw ends it.
         val hasEnded = AtomicBoolean()
         val end = { if (hasEnded.compareAndSet(false, true)) turns.release(turn) }
+        // The next start tries its file again. One that has read stays: then the picture was at fault.
+        val forget = {
+            if (spec.kind == DetectorKind.MODEL && !mine.hasRead) synchronized(kept) { kept.remove(key, mine) }
+        }
         try {
             read(mine.reader) { reading ->
-                if (reading !is Reading.Failed) {
-                    mine.hasRead = true
-                } else if (spec.kind == DetectorKind.MODEL) {
-                    // The next start tries its file again.
-                    synchronized(kept) { kept.remove(key, mine) }
-                }
+                if (reading is Reading.Failed) forget() else mine.hasRead = true
                 end()
                 onRead(reading)
             }
         } catch (error: RuntimeException) {
+            forget()
             end()
             throw error
         }

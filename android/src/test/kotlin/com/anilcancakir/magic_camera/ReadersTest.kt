@@ -46,12 +46,21 @@ class ReadersTest {
     }
 
     @Test
-    fun `a model that failed is made again`() {
+    fun `a model that never read is made again`() {
         read(DetectorKind.MODEL, Reading.Failed(null))
-        read(DetectorKind.MODEL)
+        runCatching { readers.use(spec(DetectorKind.MODEL), ::make, {}) { _, _ -> error("broken") } }
         read(DetectorKind.MODEL)
 
-        assertEquals(2, made)
+        assertEquals(3, made)
+    }
+
+    @Test
+    fun `a picture that fails does not cost a model that has read`() {
+        read(DetectorKind.MODEL)
+        read(DetectorKind.MODEL, Reading.Failed(null))
+        read(DetectorKind.MODEL)
+
+        assertEquals(1, made)
     }
 
     @Test

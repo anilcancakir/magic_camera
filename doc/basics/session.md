@@ -103,7 +103,7 @@ String explain(CameraSession session) => switch (session.state.value.phase) {
 
 With `followLifecycle` (the default) the camera closes while the app is not on screen and opens again when it returns, and after an interruption that is over. A refused session opens by itself when the person comes back from the settings with the camera allowed. `start` while the app is away leaves the session in `CameraInterrupted(background)`. A session replaced by another one does not reopen by itself. An app that only shows a system prompt is still on screen.
 
-When `start` itself finds the camera in use, the session is in `CameraInterrupted(inUse)` and nothing tells when the camera is free: call `start` again. Coming back to the app does so too.
+When `start` itself finds the camera in use, the session is in `CameraInterrupted(inUse)` and nothing tells when the camera is free: call `start` again. With `followLifecycle`, coming back to the app does so too.
 
 `dispose` releases the camera, and an unfinished recording is deleted. `stop` keeps the session and finishes a recording.
 

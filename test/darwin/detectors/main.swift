@@ -86,6 +86,20 @@ for attempt in ["compiled", "from the cache"] {
   check((result["red"] ?? 0) > 0.5, "the app's own model, \(attempt)", "\(result)")
 }
 
+// A test of its own store: the checks below count what is in the shared one.
+let numbered = try AnalyserFactory(
+  models: ModelStore(directory: cache.appendingPathExtension("numbered")),
+  locate: { fixtures.appendingPathComponent($0) }
+).analyser(for: settings("model", ["asset": "red_green_blue.mlmodel"]))
+if case .labels(let numbers) = try numbered.analyse(.frame(frame(red, width: 300, height: 300))) {
+  check(
+    numbers.count == 1 && numbers[0]["label"] as? String == "" && numbers[0]["index"] as? Int == 0,
+    "a model without class names answers with places only", "\(numbers)")
+} else {
+  check(false, "a model without class names answers with labels")
+}
+try FileManager.default.removeItem(at: cache.appendingPathExtension("numbered"))
+
 let compiled = try FileManager.default.contentsOfDirectory(
   at: cache, includingPropertiesForKeys: nil)
 check(compiled.count == 1, "it is compiled once", "\(compiled)")

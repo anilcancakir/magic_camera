@@ -50,6 +50,10 @@ class _CameraPressableState extends State<CameraPressable> {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) => onPressed?.call(),
           ),
+          // What Enter means in a browser.
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (_) => onPressed?.call(),
+          ),
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

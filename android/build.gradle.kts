@@ -59,9 +59,44 @@ android {
         getByName("main") {
             java.srcDirs("src/main/kotlin")
         }
+        getByName("test") {
+            java.srcDirs("src/test/kotlin")
+        }
     }
 
     defaultConfig {
         minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
     }
+}
+
+/**
+ * The configuration of a library that the app switches with [property] in its
+ * `gradle.properties`. Off, the package compiles against it and the app ships
+ * without it.
+ */
+fun optional(
+    property: String,
+    isOnByDefault: Boolean,
+): String {
+    val isOn = providers.gradleProperty(property).orNull?.toBoolean() ?: isOnByDefault
+
+    return if (isOn) "implementation" else "compileOnly"
+}
+
+dependencies {
+    val cameraX = "1.7.0"
+
+    implementation("androidx.camera:camera-core:$cameraX")
+    implementation("androidx.camera:camera-camera2:$cameraX")
+    implementation("androidx.camera:camera-lifecycle:$cameraX")
+    implementation("androidx.camera:camera-video:$cameraX")
+    // CameraX brings it, but not for compiling.
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
+
+    add(optional("magic_camera.codes", isOnByDefault = true), "com.google.mlkit:barcode-scanning:17.3.0")
+    add(optional("magic_camera.labels", isOnByDefault = false), "com.google.mlkit:image-labeling:17.0.9")
+    add(optional("magic_camera.model", isOnByDefault = false), "com.google.mlkit:image-labeling-custom:17.0.3")
+
+    testImplementation("junit:junit:4.13.2")
 }

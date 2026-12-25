@@ -16,11 +16,18 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # The type that the web entry below registers with.
+  flutter_web_plugins:
+    sdk: flutter
   # Runs install.yaml through `dart run magic:dowel plugin:install`. The runtime
   # barrel never imports it.
   dowel: ^1.0.0
   # The base of the Magic ecosystem. Nothing here imports it yet.
   magic: ^1.3.0
+  # Checks what `camera:web-vision` downloads.
+  crypto: ^3.0.8
+  # The browser's camera.
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -28,6 +35,16 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
+  # In a web build only. The browser fetches a file once a detector needs it.
+  assets:
+    - path: assets/web/codes_worker.js
+      platforms: [web]
+    - path: assets/web/vision_worker.js
+      platforms: [web]
+    - path: assets/web/zxing/zxing_reader.js
+      platforms: [web]
+    - path: assets/web/zxing/zxing_reader.wasm
+      platforms: [web]
   plugin:
     platforms:
       # The native half on the `magic_camera` channel.
@@ -40,3 +57,7 @@ flutter:
       macos:
         pluginClass: MagicCameraPlugin
         sharedDarwinSource: true
+      # Registers nothing, and tells pub.dev that the package runs on the web.
+      web:
+        pluginClass: MagicCameraWeb
+        fileName: src/web/magic_camera_web.dart

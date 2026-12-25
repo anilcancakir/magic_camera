@@ -1,6 +1,6 @@
-/// One camera session for Flutter on Android, iOS and macOS: a live picture
-/// that reads codes, recognises things, takes photos, records video and hands
-/// out frames, with `FakeCamera` for tests.
+/// One camera session for Flutter on Android, iOS, macOS and in the browser: a
+/// live picture that reads codes, recognises things, takes photos, records
+/// video and hands out frames, with `FakeCamera` for tests.
 library;
 
 export 'src/camera_device.dart';

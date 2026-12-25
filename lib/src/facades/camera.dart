@@ -20,9 +20,10 @@ import 'fake_camera.dart';
 /// }
 /// ```
 abstract final class Camera {
-  /// Whether this platform has a camera to offer: Android, iOS and macOS. False
-  /// on tvOS, on the web and everywhere else. It asks nothing, so a device
-  /// without a camera is found out by [cameras].
+  /// Whether this platform has a camera to offer: Android, iOS, macOS, and a
+  /// browser on a page served over HTTPS or from `localhost`. False on tvOS and
+  /// everywhere else. It asks nothing, so a device without a camera is found
+  /// out by [cameras].
   static bool get isSupported => CameraHub.current.platform.isSupported;
 
   /// The cameras of the device. Asks for no permission. Throws a

@@ -166,13 +166,15 @@ class PinnedFile {
       ..connectionTimeout = const Duration(seconds: 30);
     try {
       final HttpClientRequest request = await client.getUrl(Uri.parse(url));
-      final HttpClientResponse response = await request.close();
+      // A server that goes silent would keep the command waiting for ever.
+      final HttpClientResponse response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException('$url answered ${response.statusCode}');
       }
 
       final BytesBuilder bytes = BytesBuilder(copy: false);
-      // A connection that goes silent would keep the command waiting for ever.
       await response.timeout(const Duration(seconds: 30)).forEach(bytes.add);
 
       final Uint8List content = bytes.takeBytes();

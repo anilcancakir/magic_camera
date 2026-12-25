@@ -30,21 +30,32 @@ const FormatNames browserFormats = FormatNames(<String, CodeFormat>{
   'aztec': CodeFormat.aztec,
 });
 
+/// zxing is asked for the first name of a format, and may answer with any.
 const FormatNames zxingFormats = FormatNames(<String, CodeFormat>{
   'QRCode': CodeFormat.qr,
+  'QRCodeModel1': CodeFormat.qr,
+  'QRCodeModel2': CodeFormat.qr,
   'MicroQRCode': CodeFormat.qr,
+  'RMQRCode': CodeFormat.qr,
   'EAN13': CodeFormat.ean13,
   'EAN8': CodeFormat.ean8,
   'UPCA': CodeFormat.upcA,
   'UPCE': CodeFormat.upcE,
   'Code128': CodeFormat.code128,
+  // Asked for `Code39`, it takes the "+B" in "A+B" for a "b".
+  'Code39Std': CodeFormat.code39,
   'Code39': CodeFormat.code39,
   'Code93': CodeFormat.code93,
   'ITF': CodeFormat.itf,
+  'ITF14': CodeFormat.itf,
   'Codabar': CodeFormat.codabar,
   'DataMatrix': CodeFormat.dataMatrix,
   'PDF417': CodeFormat.pdf417,
+  'CompactPDF417': CodeFormat.pdf417,
+  'MicroPDF417': CodeFormat.pdf417,
   'Aztec': CodeFormat.aztec,
+  'AztecCode': CodeFormat.aztec,
+  'AztecRune': CodeFormat.aztec,
 });
 
 /// A reader may take a UPC-A code for the EAN-13 it also is.
@@ -104,6 +115,21 @@ CameraLens lensOf(String? facingMode, String label) {
   if (_backNames.any(name.contains)) return CameraLens.back;
 
   return CameraLens.external;
+}
+
+/// The id of the first of [cameras] that looks to [lens], null when [openId]
+/// does so already or none does.
+String? betterCamera(
+  List<CameraDevice> cameras, {
+  required CameraLens lens,
+  required String openId,
+}) {
+  final Iterable<String> ids = cameras
+      .where((CameraDevice camera) => camera.lens == lens)
+      .map((CameraDevice camera) => camera.id)
+      .where((String id) => id.isNotEmpty);
+
+  return ids.contains(openId) ? null : ids.firstOrNull;
 }
 
 const List<String> _frontNames = <String>[

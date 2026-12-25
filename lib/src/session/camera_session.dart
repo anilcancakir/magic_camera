@@ -620,7 +620,8 @@ class CameraSession {
   // Photos
   // ---------------------------------------------------------------------------
 
-  /// Takes one photo, an upright JPEG in the app's cache directory. It is as
+  /// Takes one photo, an upright JPEG in the app's cache directory, or in a
+  /// browser one without a path, whose bytes are to be read. It is as
   /// the world is, not mirrored as the preview may be, unless [mirror] asks for
   /// that. It waits for no detector.
   ///
@@ -776,8 +777,9 @@ class CameraSession {
     _emit(const RecordingStarted());
   }
 
-  /// Ends the recording. The file, MP4 on Apple and Android, is in the app's
-  /// cache directory. It arrives as [RecordingFinished] too.
+  /// Ends the recording. The file is an MP4 in the app's cache directory. In a
+  /// browser it is what the browser records, MP4 or WebM, and has no path: read
+  /// its bytes. It arrives as [RecordingFinished] too.
   ///
   /// Throws a [StateError] when nothing is recorded, and a [CameraException]
   /// when no playable file was left.

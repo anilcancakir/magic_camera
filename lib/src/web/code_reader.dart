@@ -27,7 +27,7 @@ class CodeReader implements FrameReader {
   bool _isClosed = false;
 
   @override
-  DetectorIssue get issueWhenBroken => DetectorIssue.unsupportedPlatform;
+  DetectorIssue issueWhenBroken = DetectorIssue.unsupportedPlatform;
 
   @override
   Future<void> open() async {
@@ -81,7 +81,9 @@ class CodeReader implements FrameReader {
         ),
       );
     } on WorkerFailure catch (failure) {
-      throw ReaderFailure(DetectorIssue.missingLibrary, failure.message);
+      // For the frames that still come, when the browser's own one broke.
+      issueWhenBroken = DetectorIssue.missingLibrary;
+      throw ReaderFailure(issueWhenBroken, failure.message);
     }
   }
 

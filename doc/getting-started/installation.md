@@ -74,7 +74,7 @@ A sandboxed app, as `flutter create` makes it, also needs the camera entitlement
 
 Nothing to do for the camera. The package's own `AndroidManifest.xml` carries `android.permission.CAMERA` and `android.hardware.camera.any` as not required, and Gradle merges them into the app.
 
-Code reading is on by default; labels and your own model are off. Switch them in the app's `android/gradle.properties`:
+Codes, labels and your own model each need an ML Kit library, and none ships by default. Turn on what the app uses in its `android/gradle.properties`:
 
 ```properties
 magic_camera.codes=true
@@ -82,7 +82,7 @@ magic_camera.labels=true
 magic_camera.model=true
 ```
 
-See [Platforms](../guides/platforms.md#android) for what each one adds.
+A detector whose library is off answers `DetectorIssue.missingLibrary`. See [Platforms](../guides/platforms.md#android) for what each one adds.
 
 <a name="web"></a>
 ## Web

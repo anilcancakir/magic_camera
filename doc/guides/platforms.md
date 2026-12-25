@@ -51,7 +51,7 @@ ML Kit is optional and switched per app in `android/gradle.properties`:
 
 | Property | Default | Brings |
 |:---------|:--------|:-------|
-| `magic_camera.codes` | `true` | Code reading |
+| `magic_camera.codes` | `false` | `CodeDetector` |
 | `magic_camera.labels` | `false` | `LabelDetector` |
 | `magic_camera.model` | `false` | `ModelDetector` |
 
@@ -91,7 +91,7 @@ The camera needs HTTPS or `localhost`, in JavaScript and WebAssembly builds. Pre
 |:-----------|:--------------------|
 | `CAMERA` | The package's manifest, merged in |
 | `ACCESS_NETWORK_STATE` | The CameraX libraries, also with every switch off |
-| `INTERNET` | ML Kit, once a switch is on; `codes` is on by default |
+| `INTERNET` | ML Kit, once a switch is on |
 | `RECORD_AUDIO` | Never from this package. An app that records sound adds its own |
 
 iOS and macOS need `NSCameraUsageDescription`, a sandboxed macOS app the camera entitlement, and sound needs the microphone string and entitlement, see [Installation](../getting-started/installation.md). A browser asks itself.

@@ -29,6 +29,11 @@ post_install:
          com.apple.security.device.camera
 
     Android needs nothing for the camera: the permission comes with the package.
+    For a detector, turn on its library in android/gradle.properties:
+
+         magic_camera.codes=true    # CodeDetector
+         magic_camera.labels=true   # LabelDetector
+         magic_camera.model=true    # ModelDetector
 
     Only an app that records sound also needs NSMicrophoneUsageDescription on
     iOS and macOS, the com.apple.security.device.audio-input entitlement on

@@ -65,6 +65,8 @@ A UPC-A code is an EAN-13 that starts with 0. It is reported as `upcA` with 12 d
 
 `CodeEntered` fires when a code comes into the read window, `CodeLeft` when it was missing for `leaveAfter`; a single empty frame is not a leave. A code counts when its centre is inside `readWindow`, see [Screen](screen.md#windows).
 
+On Android codes need `magic_camera.codes=true`, see [Installation](../getting-started/installation.md#android).
+
 <a name="labels"></a>
 ## Labels
 

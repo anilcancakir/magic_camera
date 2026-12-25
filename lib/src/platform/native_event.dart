@@ -1,0 +1,109 @@
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:magic/magic.dart' show MagicFile;
+
+import '../detectors/camera_result.dart';
+import '../session/camera_phase.dart';
+
+/// What a platform reports by itself. [id] is the opening it is about, as the
+/// session that opened it named it.
+sealed class NativeEvent {
+  const NativeEvent(this.id);
+
+  final int id;
+}
+
+/// The picture turned or changed its size.
+class NativePicture extends NativeEvent {
+  const NativePicture(
+    super.id, {
+    required this.size,
+    required this.quarterTurns,
+    required this.mirrored,
+  });
+
+  final Size size;
+  final int quarterTurns;
+  final bool mirrored;
+}
+
+/// One analysed frame. Reported for empty ones too: the rules for "it left"
+/// live in Dart and count them.
+class NativeResult extends NativeEvent {
+  const NativeResult(super.id, this.reading);
+
+  final NativeReading reading;
+}
+
+/// What the detector named [detector] found, before any threshold.
+class NativeReading {
+  const NativeReading(
+    this.detector, {
+    this.codes = const <CameraCode>[],
+    this.labels = const <CameraLabel>[],
+    this.issue,
+  });
+
+  /// The key of the `DetectorRequest`.
+  final String detector;
+
+  final List<CameraCode> codes;
+  final List<CameraLabel> labels;
+
+  /// Why the detector could not look at a stored picture. A running camera
+  /// reports that with [NativeDetectorIssue] instead.
+  final DetectorIssue? issue;
+}
+
+class NativeFrame extends NativeEvent {
+  const NativeFrame(
+    super.id, {
+    required this.detector,
+    required this.bytes,
+    required this.size,
+  });
+
+  final String detector;
+
+  /// An upright JPEG.
+  final Uint8List bytes;
+
+  final Size size;
+}
+
+/// Why a detector stopped running, null when it runs again.
+class NativeDetectorIssue extends NativeEvent {
+  const NativeDetectorIssue(super.id, this.detector, this.issue);
+
+  final String detector;
+  final DetectorIssue? issue;
+}
+
+/// The camera closed by itself. It is released already, and a recording that
+/// ran was reported before with [NativeRecorded].
+class NativeInterrupted extends NativeEvent {
+  const NativeInterrupted(super.id, this.reason);
+
+  final CameraInterruption reason;
+}
+
+/// The cause of the last interruption is gone.
+class NativeResumable extends NativeEvent {
+  const NativeResumable(super.id);
+}
+
+/// A recording ended by itself.
+class NativeRecorded extends NativeEvent {
+  const NativeRecorded(
+    super.id, {
+    required this.file,
+    required this.isInterrupted,
+  });
+
+  /// Null when no playable file was left.
+  final MagicFile? file;
+
+  /// False when the longest duration was reached.
+  final bool isInterrupted;
+}

@@ -1,0 +1,273 @@
+import CoreML
+import Foundation
+import Vision
+
+/// One detector as Dart describes it.
+struct DetectorSettings: Equatable {
+  enum Kind: String {
+    case codes, labels, model, frames
+  }
+
+  let key: String
+  let kind: Kind
+
+  /// Seconds.
+  let every: TimeInterval
+  let formats: [String]?
+  let asset: String?
+  let maxSide: Int?
+  let quality: Int?
+
+  init(_ map: [String: Any]) {
+    key = map["key"] as! String
+    kind = Kind(rawValue: map["kind"] as! String)!
+    every = Double(map["every"] as! Int) / 1000
+    formats = map["formats"] as? [String]
+    asset = map["asset"] as? String
+    maxSide = map["maxSide"] as? Int
+    quality = map["quality"] as? Int
+  }
+
+  /// What Dart is told when this detector does not run.
+  var issue: String { kind == .model ? "modelFailed" : "unsupportedPlatform" }
+}
+
+/// What one picture held, before any threshold of the app.
+enum Finding {
+  case codes([[String: Any]])
+  case labels([[String: Any]])
+  case frame(JPEGPicture)
+}
+
+/// Looks at one picture at a time, never on two threads at once.
+protocol Analyser {
+  func analyse(_ picture: Picture) throws -> Finding
+}
+
+struct AnalyserFactory {
+  let models: ModelStore
+
+  /// Where a Flutter asset is on this device.
+  let locate: (String) -> URL?
+
+  /// Ready to run: a system classifier and a model take half a second for the first
+  /// picture, so they get a black one here.
+  func analyser(for settings: DetectorSettings) throws -> Analyser {
+    let analyser: Analyser
+    switch settings.kind {
+    case .codes:
+      return CodeAnalyser(formats: settings.formats)
+    case .frames:
+      return FrameAnalyser(maxSide: settings.maxSide, quality: settings.quality ?? 80)
+    case .labels:
+      analyser = try LabelAnalyser()
+    case .model:
+      guard let asset = settings.asset, let source = locate(asset) else {
+        throw PictureError(message: "The app has no asset \(settings.asset ?? "for the model").")
+      }
+      analyser = try ModelAnalyser(models.model(at: source))
+    }
+
+    _ = try analyser.analyse(.blank())
+    return analyser
+  }
+}
+
+final class CodeAnalyser: Analyser {
+  /// UPC-A is an EAN-13 that starts with a 0, and Vision knows it as that only.
+  private static let symbologies: [String: [VNBarcodeSymbology]] = [
+    "qr": [.qr],
+    "ean13": [.ean13],
+    "ean8": [.ean8],
+    "upcA": [.ean13],
+    "upcE": [.upce],
+    "code128": [.code128],
+    "code39": [.code39, .code39Checksum, .code39FullASCII, .code39FullASCIIChecksum],
+    "code93": [.code93, .code93i],
+    "itf": [.itf14, .i2of5, .i2of5Checksum],
+    "codabar": [.codabar],
+    "dataMatrix": [.dataMatrix],
+    "pdf417": [.pdf417],
+    "aztec": [.aztec],
+  ]
+
+  private static let names: [VNBarcodeSymbology: String] = {
+    var names: [VNBarcodeSymbology: String] = [:]
+    for (name, symbologies) in symbologies where name != "upcA" {
+      for symbology in symbologies { names[symbology] = name }
+    }
+    return names
+  }()
+
+  private let request = VNDetectBarcodesRequest()
+
+  init(formats: [String]?) {
+    let wanted = formats ?? Array(Self.symbologies.keys)
+    request.symbologies = Array(Set(wanted.flatMap { Self.symbologies[$0] ?? [] }))
+    #if targetEnvironment(simulator)
+      // The later ones need hardware that a simulator does not have.
+      request.revision = VNDetectBarcodesRequestRevision1
+    #endif
+  }
+
+  func analyse(_ picture: Picture) throws -> Finding {
+    guard !request.symbologies.isEmpty else { return .codes([]) }
+
+    try picture.perform(request)
+    return .codes((request.results ?? []).compactMap(Self.describe))
+  }
+
+  /// Null for a code whose content is no text.
+  private static func describe(_ code: VNBarcodeObservation) -> [String: Any]? {
+    guard let value = code.payloadStringValue, let format = names[code.symbology] else {
+      return nil
+    }
+
+    let bounds = Geometry.flipped(code.boundingBox)
+    let corners = [code.topLeft, code.topRight, code.bottomRight, code.bottomLeft]
+      .map(Geometry.flipped)
+    return [
+      "value": value,
+      "format": format,
+      "bounds": [
+        "left": Double(bounds.minX), "top": Double(bounds.minY),
+        "width": Double(bounds.width), "height": Double(bounds.height),
+      ],
+      "corners": corners.flatMap { [Double($0.x), Double($0.y)] },
+    ]
+  }
+}
+
+/// Labels below this are noise that would only fill the channel.
+private let leastConfidence: Float = 0.05
+
+private func label(_ name: String, _ index: Int, _ confidence: Float) -> [String: Any]? {
+  guard confidence >= leastConfidence else { return nil }
+
+  return ["label": name, "index": index, "confidence": Double(confidence)]
+}
+
+/// The system's own classifier.
+final class LabelAnalyser: Analyser {
+  private let request = VNClassifyImageRequest()
+  private let indices: [String: Int]
+
+  init() throws {
+    let names = try request.supportedIdentifiers()
+    indices = Dictionary(zip(names, 0...), uniquingKeysWith: { first, _ in first })
+  }
+
+  func analyse(_ picture: Picture) throws -> Finding {
+    try picture.perform(request)
+    return .labels(
+      (request.results ?? []).compactMap {
+        label($0.identifier, indices[$0.identifier] ?? -1, $0.confidence)
+      })
+  }
+}
+
+/// A classifier of the app: one that names its classes, or one that answers a row of
+/// numbers whose places Dart has the names for.
+final class ModelAnalyser: Analyser {
+  private let request: VNCoreMLRequest
+  private let indices: [String: Int]
+
+  init(_ model: MLModel) throws {
+    request = VNCoreMLRequest(model: try VNCoreMLModel(for: model))
+    let names = (model.modelDescription.classLabels ?? []).map { "\($0)" }
+    indices = Dictionary(zip(names, 0...), uniquingKeysWith: { first, _ in first })
+  }
+
+  func analyse(_ picture: Picture) throws -> Finding {
+    try picture.perform(request)
+
+    if let classes = request.results as? [VNClassificationObservation], !classes.isEmpty {
+      return .labels(
+        classes.compactMap { label($0.identifier, indices[$0.identifier] ?? -1, $0.confidence) })
+    }
+    if let output = request.results?.first as? VNCoreMLFeatureValueObservation,
+      let numbers = output.featureValue.multiArrayValue
+    {
+      return .labels(
+        (0..<numbers.count).compactMap { label("\($0)", $0, numbers[$0].floatValue) })
+    }
+    throw PictureError(message: "The model is not a classifier.")
+  }
+}
+
+/// The frame itself, as a small JPEG.
+final class FrameAnalyser: Analyser {
+  private let maxSide: Int?
+  private let quality: Int
+
+  init(maxSide: Int?, quality: Int) {
+    self.maxSide = maxSide
+    self.quality = quality
+  }
+
+  func analyse(_ picture: Picture) throws -> Finding {
+    .frame(try JPEGPicture(picture.image, maxSide: maxSide, quality: quality))
+  }
+}
+
+/// A detector of a session: it takes the frames it has time for.
+final class RunningDetector {
+  let settings: DetectorSettings
+
+  private let gate: FrameGate
+  private let queue: DispatchQueue
+  private var analyser: Analyser?
+  private var hasIssue = false
+
+  /// Called on the detector's own queue, for every frame it analysed.
+  private let onFinding: (RunningDetector, Finding) -> Void
+
+  /// Called there with the reason it does not run, and with null when it does again.
+  private let onIssue: (RunningDetector, String?) -> Void
+
+  init(
+    _ settings: DetectorSettings, factory: AnalyserFactory,
+    onFinding: @escaping (RunningDetector, Finding) -> Void,
+    onIssue: @escaping (RunningDetector, String?) -> Void
+  ) {
+    self.settings = settings
+    self.onFinding = onFinding
+    self.onIssue = onIssue
+    gate = FrameGate(every: settings.every)
+    queue = DispatchQueue(label: "magic_camera.detector", qos: .userInitiated)
+
+    queue.async {
+      do {
+        self.analyser = try factory.analyser(for: settings)
+        self.gate.leave()
+      } catch {
+        // The gate stays shut: what cannot load is tried again by the next session.
+        onIssue(self, settings.issue)
+      }
+    }
+  }
+
+  /// Takes the frame, or drops it. `time` is in seconds.
+  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) {
+    guard gate.enter(at: time) else { return }
+
+    queue.async {
+      defer { self.gate.leave() }
+      autoreleasepool { self.analyse(buffer) }
+    }
+  }
+
+  private func analyse(_ buffer: CVPixelBuffer) {
+    guard let analyser = analyser else { return }
+
+    do {
+      let finding = try analyser.analyse(.frame(buffer))
+      if hasIssue { onIssue(self, nil) }
+      hasIssue = false
+      onFinding(self, finding)
+    } catch {
+      if !hasIssue { onIssue(self, settings.issue) }
+      hasIssue = true
+    }
+  }
+}

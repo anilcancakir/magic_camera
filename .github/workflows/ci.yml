@@ -67,6 +67,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the Apple half's geometry, detectors and movies
+        if: matrix.platform == 'macos'
+        env:
+          SOURCES: darwin/magic_camera/Sources/magic_camera
+        run: |
+          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" test/darwin/Checks.swift test/darwin/geometry/main.swift -o "$RUNNER_TEMP/geometry"
+          "$RUNNER_TEMP/geometry"
+          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
+          "$RUNNER_TEMP/detectors" test/fixtures
+          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/Picture.swift" "$SOURCES/MovieWriter.swift" test/darwin/Checks.swift test/darwin/movie/main.swift -o "$RUNNER_TEMP/movie"
+          "$RUNNER_TEMP/movie"
+
       - name: Setup Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:

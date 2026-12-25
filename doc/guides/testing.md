@@ -58,7 +58,7 @@ Each `see` is one analysed frame, and only detectors of that kind hear it. It th
 <a name="rules-of-time"></a>
 ## Rules of Time
 
-A label is present after two frames with `appearAfter` between them, and gone after a frame that comes `leaveAfter` after the last sighting.
+A label is present after two frames that show it with `appearAfter` between them, and gone after two frames without it with `leaveAfter` between them.
 
 ```dart
 import 'package:flutter_test/flutter_test.dart';

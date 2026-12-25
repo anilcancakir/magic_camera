@@ -254,7 +254,18 @@ class _SessionDemoState extends State<SessionDemo> {
     _add('Photo: ${photo.name}, ${photo.size} bytes');
   });
 
-  Future<void> _record() => _run(() async {
+  /// Whether a recording is about to start or to end.
+  bool _isRecordingBusy = false;
+
+  Future<void> _record() async {
+    if (_isRecordingBusy) return;
+
+    setState(() => _isRecordingBusy = true);
+    await _run(_toggleRecording);
+    if (mounted) setState(() => _isRecordingBusy = false);
+  }
+
+  Future<void> _toggleRecording() async {
     if (_session.state.value.recording != null) {
       await _session.stopRecording();
       return;
@@ -271,7 +282,7 @@ class _SessionDemoState extends State<SessionDemo> {
       audio: _hasSound,
       maxDuration: const Duration(seconds: 30),
     );
-  });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -327,7 +338,10 @@ class _SessionDemoState extends State<SessionDemo> {
               _Button(label: 'Start', onTap: () => _run(_session.start)),
             if (state.isLive && !state.isCapturing)
               _Button(label: 'Take photo', onTap: _capture),
-            if (state.isLive && state.abilities.cameraSwitch)
+            if (state.isLive &&
+                state.abilities.cameraSwitch &&
+                recording == null &&
+                !_isRecordingBusy)
               _Button(
                 label: 'Switch camera',
                 onTap: () => _run(_session.switchCamera),

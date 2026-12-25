@@ -2,7 +2,7 @@
 
 A camera plugin for Flutter on Android, iOS, macOS and the web: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, `CameraView` and `CameraFrame` for an app's own screen, a ready `CameraPage`, and `FakeCamera` for tests. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer. No Material, Cupertino or wind_kit import: the widgets work in any app.
 
-**Version:** 1.0.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: an app that adds the package gets no `RECORD_AUDIO` permission.
+**Version:** 1.0.1 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: an app that adds the package gets no `RECORD_AUDIO` permission.
 
 ## Commands
 

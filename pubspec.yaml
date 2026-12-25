@@ -1,6 +1,6 @@
 name: magic_camera
 description: "One camera session for Flutter on Android, iOS, macOS and web: photos, video, bar codes, a food hint, your own model, a ready camera page and a test fake."
-version: 1.0.0
+version: 1.0.1
 homepage: https://anilcancakir.com/magic/camera
 repository: https://github.com/anilcancakir/magic_camera
 issue_tracker: https://github.com/anilcancakir/magic_camera/issues

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'magic_camera'
-  s.version          = '1.0.0'
+  s.version          = '1.0.1'
   s.summary          = 'Camera plugin for Flutter: the iOS and macOS half.'
   s.description      = <<-DESC
 Registers the magic_camera method channel on iOS and macOS.

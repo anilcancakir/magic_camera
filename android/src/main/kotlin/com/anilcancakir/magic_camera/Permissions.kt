@@ -24,7 +24,7 @@ internal class Permissions(
         val onAnswer: (String) -> Unit,
     )
 
-    private val asked = context.getSharedPreferences("magic_camera", Context.MODE_PRIVATE)
+    private val refused = context.getSharedPreferences("magic_camera", Context.MODE_PRIVATE)
 
     /** The first one is on the screen. */
     private val questions = ArrayDeque<Question>()
@@ -44,7 +44,7 @@ internal class Permissions(
         when {
             isGranted(kind) -> "granted"
             // Android does not tell a refusal from a question never asked.
-            asked.getBoolean(kind.name, false) -> "denied"
+            refused.getBoolean(kind.name, false) -> "denied"
             else -> "undetermined"
         }
 
@@ -80,8 +80,12 @@ internal class Permissions(
     ): Boolean {
         val question = questions.firstOrNull()?.takeIf { it.kind.request == requestCode } ?: return false
 
-        // No answer at all is a question that was cancelled, not a refusal.
-        if (grantResults.isNotEmpty()) asked.edit().putBoolean(question.kind.name, true).apply()
+        // No answer at all is a question that was cancelled, not a refusal. A grant
+        // may run out, and is then no refusal either.
+        if (grantResults.isNotEmpty()) {
+            val isRefused = grantResults.first() != PackageManager.PERMISSION_GRANTED
+            refused.edit().putBoolean(question.kind.name, isRefused).apply()
+        }
         questions.removeFirst()
         question.onAnswer(status(question.kind))
         askNext()

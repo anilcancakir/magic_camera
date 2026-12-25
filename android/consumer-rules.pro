@@ -4,6 +4,12 @@
 -keep class com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 -keep class com.google.mlkit.vision.label.custom.CustomImageLabelerOptions
 
+# ML Kit makes its own parts by name, with a constructor that its rules do not
+# keep. From AGP 9 on R8 drops it, and every reader fails in a release build.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    void <init>();
+}
+
 # What CodeReader, LabelReader and ModelReader name. Each is loaded only behind
 # Library.isPresent, so an app may leave its library out.
 -dontwarn com.google.android.gms.tasks.OnCompleteListener

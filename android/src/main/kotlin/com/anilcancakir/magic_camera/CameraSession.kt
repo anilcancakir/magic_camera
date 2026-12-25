@@ -215,7 +215,6 @@ internal class CameraSession(
     /** Answers [result] with the picture once the first frame is there. */
     fun open(result: MethodChannel.Result) {
         opening = result
-        clock.postDelayed({ lose("failed") }, OPEN_LIMIT_MS)
         withProvider(context, main) { provider, error ->
             when {
                 isEnding -> Unit
@@ -251,6 +250,8 @@ internal class CameraSession(
             return failOpening("failed", "The camera could not be bound: ${error.message}")
         }
         displayManager.registerDisplayListener(displays, handler)
+        // Not before: the first start of CameraX alone takes seconds on a slow device.
+        clock.postDelayed({ lose("failed") }, OPEN_LIMIT_MS)
         lifecycle.start()
         info.cameraState.observeForever(cameraChanged)
     }
@@ -842,17 +843,16 @@ internal class CameraSession(
             starting = null
             stopping = null
             recording = null
+            // Both wait when the stop came before the first frame.
+            if (isEnding) start?.interrupted() else start?.error("failed", "The recording did not start.", null)
             when {
-                start != null && isEnding -> start.interrupted()
-                start != null -> start.error("failed", "The recording did not start.", null)
-                stop == null -> {
+                stop != null && video != null -> stop.success(video)
+                stop != null -> stop.error("failed", "The recording left no playable file.", null)
+                start == null -> {
                     val nothing = mapOf("path" to null, "width" to 0, "height" to 0, "duration" to 0)
                     send("recorded", (video ?: nothing) + ("reason" to if (isAtLimit) "maxDuration" else "interrupted"))
                 }
-                video == null -> stop.error("failed", "The recording left no playable file.", null)
-                else -> Unit
             }
-            if (video != null) stop?.success(video)
 
             afterRecording?.let {
                 afterRecording = null

@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:magic/magic.dart' show MagicFile;
 
 import '../camera_device.dart';
@@ -8,6 +9,7 @@ import '../platform/camera_platform.dart';
 import '../platform/native_event.dart';
 import '../session/camera_hub.dart';
 import '../session/camera_state.dart';
+import '../ui/camera_page.dart';
 import 'fake_camera.dart';
 
 /// The cameras of the device. A picture that runs is a `CameraSession`.
@@ -83,6 +85,32 @@ abstract final class Camera {
         },
     });
   }
+
+  /// Pushes [page] on the nearest navigator and completes with the photo or the
+  /// video, null when the person closed it.
+  ///
+  /// A [page] with its own `onCapture` or `onClose` answers there instead, and
+  /// stays until the app pops it. A [page] without a session opens the camera
+  /// itself and releases it when it goes.
+  ///
+  /// ```dart
+  /// final MagicFile? photo = await Camera.open(context);
+  /// ```
+  static Future<MagicFile?> open(
+    BuildContext context, {
+    CameraPage page = const CameraPage(),
+  }) => Navigator.of(context).push<MagicFile>(
+    PageRouteBuilder<MagicFile>(
+      fullscreenDialog: true,
+      pageBuilder: (BuildContext context, _, _) => page,
+      transitionsBuilder: (
+        BuildContext context,
+        Animation<double> fade,
+        _,
+        Widget child,
+      ) => FadeTransition(opacity: fade, child: child),
+    ),
+  );
 
   static Future<CameraPlatform> _platform() async {
     final CameraHub hub = CameraHub.current;

@@ -20,6 +20,8 @@ import 'camera_phase.dart';
 import 'camera_state.dart';
 import 'detector_runner.dart';
 
+typedef _SessionView = ({RenderBox box, BoxFit fit, bool mirrored});
+
 /// One use of the camera: a picture that runs, and what is read from it, taken
 /// from it and recorded of it.
 ///
@@ -102,9 +104,9 @@ class CameraSession {
   Timer? _holding;
   bool _hasFired = false;
 
-  RenderBox? _view;
-  BoxFit _fit = BoxFit.cover;
-  bool _isViewMirrored = false;
+  /// The views that show the picture. The last one counts, and the one before
+  /// it again once that is gone: a page over a screen may share its session.
+  final List<_SessionView> _views = <_SessionView>[];
 
   /// How the session stands, now and with every change.
   ValueListenable<CameraState> get state => _state;
@@ -336,7 +338,29 @@ class CameraSession {
     if (!_wasAway) return;
 
     _wasAway = false;
-    _reopen();
+    _phase is CameraDenied ? unawaited(_openIfAllowed()) : _reopen();
+  }
+
+  /// Opens again after the person allowed the camera in the settings. It only
+  /// looks, since an opening would ask them on every return to the app.
+  Future<void> _openIfAllowed() async {
+    final CameraHub? hub = _hub;
+    if (hub == null) return;
+
+    final CameraPermission permission;
+    try {
+      permission = await hub.platform.permission(
+        CameraPermissionKind.camera,
+        ask: false,
+      );
+    } on CameraException {
+      // The session says that it was refused until the app starts it again.
+      return;
+    }
+    if (permission != CameraPermission.granted) return;
+    if (_phase is! CameraDenied || isAppAway || !hub.isHeldBy(this)) return;
+
+    _opened = _open();
   }
 
   /// Opens again after an interruption, unless another session has the camera.
@@ -908,37 +932,44 @@ class CameraSession {
   /// How the picture lies in the view that shows it, null without a view or a
   /// picture.
   CameraViewport? get viewport {
-    final RenderBox? view = _view;
+    final _SessionView? view = _views.lastOrNull;
     final CameraPicture? picture = _picture;
     if (view == null || picture == null) return null;
-    if (!view.attached || !view.hasSize || view.size.isEmpty) return null;
+
+    final RenderBox box = view.box;
+    if (!box.attached || !box.hasSize || box.size.isEmpty) return null;
 
     return CameraViewport(
-      view: view.size,
+      view: box.size,
       picture: picture.size,
-      fit: _fit,
-      mirrored: _isViewMirrored,
+      fit: view.fit,
+      mirrored: view.mirrored,
     );
   }
 
   /// Names [view] as the box the picture fills with [fit], [mirrored] as it is
-  /// shown. The last one counts. Its size and place are read when needed, so
-  /// only another fit or another mirroring has to be told again.
+  /// shown. Its size and place are read when needed, so only another fit or
+  /// another mirroring has to be told again, which keeps its place among the
+  /// views.
   @internal
   void attachView(
     RenderBox view, {
     required BoxFit fit,
     required bool mirrored,
   }) {
-    _view = view;
-    _fit = fit;
-    _isViewMirrored = mirrored;
+    final _SessionView now = (box: view, fit: fit, mirrored: mirrored);
+    final int index = _indexOf(view);
+    index < 0 ? _views.add(now) : _views[index] = now;
   }
 
   @internal
   void detachView(RenderBox view) {
-    if (identical(_view, view)) _view = null;
+    final int index = _indexOf(view);
+    if (index >= 0) _views.removeAt(index);
   }
+
+  int _indexOf(RenderBox box) =>
+      _views.indexWhere((_SessionView view) => identical(view.box, box));
 
   /// The live picture, null while there is none. It fills its box, which the
   /// caller gives the proportions of `state.value.picture!.size`, and is
@@ -955,7 +986,7 @@ class CameraSession {
   /// Where [window] lies in the view now, for a frame drawn around it. Null
   /// while it has no place.
   Rect? placeInView(CameraWindow window) {
-    final RenderBox? view = _view;
+    final RenderBox? view = _views.lastOrNull?.box;
     if (view == null || !view.attached || !view.hasSize) return null;
 
     return window.resolve(view.size, box: view);
@@ -967,7 +998,7 @@ class CameraSession {
         CameraViewport(view: _picture!.size, picture: _picture!.size);
     final Rect? area = window.resolve(
       viewport.view,
-      box: this.viewport == null ? null : _view,
+      box: this.viewport == null ? null : _views.last.box,
     );
 
     return area == null ? null : viewport.toPicture(area);

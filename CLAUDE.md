@@ -39,7 +39,7 @@ skills/magic-camera/             # Agent skill, installed with `npx skills add a
 
 One `MethodChannel`, `magic_camera`, both directions, standard codec. Dart decides rules (thresholds, enter and leave, windows, automatic capture, elapsed time); native opens a camera, analyses, writes files and reports. Every session message carries `id` (64 bit, issued by Dart), and native reports nothing about an id that is not the current one. All replies and reports on the platform main thread. Durations in ms.
 
-Coordinates: normalised 0..1, origin top left, in the upright, unmirrored picture. Dart mirrors for display.
+Coordinates: normalised 0..1, origin top left, in the upright, unmirrored picture. `bounds` and `crop` are `{left, top, width, height}`. Dart mirrors for display.
 
 | Dart to native | Arguments | Answer |
 |----------------|-----------|--------|

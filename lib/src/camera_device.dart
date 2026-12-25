@@ -7,6 +7,7 @@ enum CameraLens { front, back, external }
 /// largest the device gives, which costs power and heat.
 enum CameraResolution { medium, high, max }
 
+/// What a person is asked for. The microphone is for videos with sound only.
 enum CameraPermissionKind { camera, microphone }
 
 /// [undetermined] means that the person was not asked yet.

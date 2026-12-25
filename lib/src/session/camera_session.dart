@@ -124,8 +124,9 @@ class CameraSession {
   /// yet.
   ///
   /// Completes once the picture is live, or once it is clear that it will not
-  /// be: the phase then says why, and nothing is thrown. While the app is not
-  /// on screen the session waits as interrupted, if it follows the lifecycle.
+  /// be: the phase then says why, and nothing is thrown for it. While the app is
+  /// not on screen the session waits as interrupted, if it follows the
+  /// lifecycle.
   Future<void> start() {
     _checkAlive();
     if (_run != null) return _opened;

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+/// The kinds of code that a `CodeDetector` can look for.
 enum CodeFormat {
   qr,
   ean13,

@@ -16,6 +16,7 @@ class CameraOpening extends CameraPhase {
   const CameraOpening();
 }
 
+/// The picture runs.
 class CameraLive extends CameraPhase {
   const CameraLive();
 }
@@ -65,6 +66,7 @@ class CameraUnavailable extends CameraPhase {
   String toString() => 'CameraUnavailable(${reason.name}, $message)';
 }
 
+/// What took the camera away.
 enum CameraInterruption {
   /// Another session of this app opened the camera.
   replaced,
@@ -84,6 +86,7 @@ enum CameraInterruption {
   failed,
 }
 
+/// Why there is no camera to open.
 enum CameraUnavailability {
   unsupportedPlatform,
 

@@ -434,6 +434,21 @@ void main() {
     });
   });
 
+  testWidgets('a camera that is stopped while it opens stays closed', (
+    WidgetTester tester,
+  ) async {
+    camera = Camera.fake(openingTime: const Duration(seconds: 1));
+    final CameraSession session = CameraSession();
+    session.start().ignore();
+    await tester.pump(step);
+    await session.stop();
+    await tester.pump(const Duration(seconds: 2));
+    camera.assertClosed();
+    expect(camera.timesOpened, 0);
+
+    await session.dispose();
+  });
+
   testWidgets('the camera changes sides', (WidgetTester tester) async {
     final CameraSession session = await open(CameraSession());
     await tester.pump();

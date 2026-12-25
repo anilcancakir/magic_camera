@@ -9,11 +9,12 @@ import '../detectors/camera_result.dart';
 import 'camera_phase.dart';
 
 /// Something that happened in a session, each exactly once. The state says how
-/// things stand, and says the same thing only once.
+/// things stand, and may say the same thing again.
 sealed class CameraEvent {
   const CameraEvent();
 }
 
+/// The session is in another phase now.
 class PhaseChanged extends CameraEvent {
   const PhaseChanged(this.phase);
 
@@ -44,6 +45,7 @@ class CodeLeft extends CameraEvent {
   final CameraCode code;
 }
 
+/// A label was seen for the detector's `appearAfter`.
 class LabelAppeared extends CameraEvent {
   const LabelAppeared(this.detector, this.label);
 
@@ -59,6 +61,7 @@ class LabelLeft extends CameraEvent {
   final CameraLabel label;
 }
 
+/// One frame for the app, from a `FrameSampler`.
 class FrameSampled extends CameraEvent {
   const FrameSampled(this.detector, this.bytes, this.size);
 
@@ -86,12 +89,14 @@ class AutoCaptured extends CameraEvent {
   final MagicFile file;
 }
 
+/// The automatic photo failed. It fires again only after the thing left.
 class AutoCaptureFailed extends CameraEvent {
   const AutoCaptureFailed(this.error);
 
   final CameraException error;
 }
 
+/// The camera writes a video now.
 class RecordingStarted extends CameraEvent {
   const RecordingStarted();
 }

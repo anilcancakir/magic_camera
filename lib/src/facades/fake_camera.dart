@@ -221,6 +221,9 @@ class _FakePlatform implements CameraPlatform {
   OpenRequest? request;
 
   List<DetectorRequest> _detectors = const <DetectorRequest>[];
+
+  /// What waits for [openingTime], null once it was closed.
+  int? _opening;
   int? _interrupted;
   Timer? _longest;
 
@@ -335,7 +338,11 @@ class _FakePlatform implements CameraPlatform {
   @override
   Future<CameraPicture> open(OpenRequest request) async {
     if (openingTime > Duration.zero) {
+      _opening = request.id;
       await Future<void>.delayed(openingTime);
+      if (_opening != request.id) {
+        throw const CameraException(CameraFailure.interrupted);
+      }
     }
     if (camera == CameraPermission.denied) {
       throw const CameraException(CameraFailure.denied);
@@ -362,6 +369,7 @@ class _FakePlatform implements CameraPlatform {
 
   @override
   Future<void> close(int id) async {
+    if (_opening == id) _opening = null;
     if (request?.id != id) return;
 
     _forgetRecording();

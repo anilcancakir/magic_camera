@@ -109,6 +109,8 @@ class OpenRequest {
   final bool audio;
 }
 
+/// One photo as the session asks for it, which a test reads from
+/// `FakeCamera.captures`.
 class CaptureRequest {
   const CaptureRequest({
     this.crop,
@@ -131,6 +133,7 @@ class CaptureRequest {
   final bool mirror;
 }
 
+/// The kinds of detector, one for each detector class.
 enum DetectorKind { codes, labels, model, frames }
 
 class DetectorRequest {

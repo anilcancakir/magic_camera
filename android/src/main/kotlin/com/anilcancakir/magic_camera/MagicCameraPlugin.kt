@@ -305,11 +305,11 @@ class MagicCameraPlugin :
 
         val reading =
             try {
-                readerOf(context, spec).use { reader ->
-                    val answer = CompletableFuture<Reading>()
-                    reader.read(photo) { answer.complete(it) }
-                    answer.get()
+                val answer = CompletableFuture<Reading>()
+                Readers.shared.use(spec, { readerOf(context, spec) }, { answer.complete(it) }) { reader, done ->
+                    reader.read(photo, done)
                 }
+                answer.get()
             } catch (error: IOException) {
                 Reading.Failed(error)
             } catch (error: RuntimeException) {

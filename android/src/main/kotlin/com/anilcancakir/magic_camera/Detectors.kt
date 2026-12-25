@@ -45,13 +45,6 @@ internal class Detectors(
     @Volatile
     private var running: List<Detector> = emptyList()
 
-    /**
-     * The one that reads its first frame. ML Kit once crashed the process while
-     * two clients started at the same time, so the others wait for it.
-     */
-    @Volatile
-    private var starting: Detector? = null
-
     @Volatile
     private var hasFrame = false
 
@@ -108,12 +101,6 @@ internal class Detectors(
     ) {
         private val gate = FrameGate(spec.everyMs)
 
-        /** Made on the analysis thread, for the first frame, and read behind the [gate]. */
-        private var reader: Reader? = null
-
-        @Volatile
-        private var hasStarted = spec.kind == DetectorKind.FRAMES
-
         private var hasFailed = false
 
         /** Its model failed, and it runs no more. */
@@ -124,10 +111,8 @@ internal class Detectors(
             image: ImageProxy,
             frame: Shared,
         ) {
-            if (!hasStarted && starting != null) return
             if (!gate.enter(SystemClock.elapsedRealtime())) return
 
-            if (!hasStarted) starting = this
             frame.hold()
             if (spec.kind == DetectorKind.FRAMES) encode(image, frame) else read(image, frame)
         }
@@ -148,8 +133,9 @@ internal class Detectors(
                 }
             }
             try {
-                val reader = reader ?: readerOf(context, spec).also { reader = it }
-                reader.read(picture, onRead)
+                Readers.shared.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
+                    reader.read(picture, done)
+                }
             } catch (error: IOException) {
                 onRead(Reading.Failed(error))
             } catch (error: RuntimeException) {
@@ -161,12 +147,7 @@ internal class Detectors(
             reading: Reading,
             crop: Box,
         ) {
-            hasStarted = true
-            if (starting === this) starting = null
-            if (!gate.leave()) {
-                reader?.close()
-                return
-            }
+            if (!gate.leave()) return
 
             if (reading is Reading.Failed) {
                 if (!hasFailed) report.detector(spec.key, "modelFailed")
@@ -212,9 +193,7 @@ internal class Detectors(
             }
         }
 
-        fun close() {
-            if (gate.close()) reader?.close()
-        }
+        fun close() = gate.close()
     }
 }
 

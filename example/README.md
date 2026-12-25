@@ -1,6 +1,6 @@
 # magic_camera example
 
-One screen for each way to use the package: a photo from `Camera.open` (and the same photo read again with `Camera.read`), a code scanner with a read window, a food hint, your own model, an automatic photo, video with a sound switch, and live frames. Every state, detector issue, failure and result is written on the screen.
+One screen for each way to use the package: a photo from `Camera.open` (and the same photo read again with `Camera.read`), a photo cropped to a frame (`cropWindow` with `CameraCrop.window`), a code scanner with a read window, a food hint, your own model, an automatic photo, video with a sound switch, and live frames. Every state, detector issue, failure and result is written on the screen.
 
 ```bash
 cd example

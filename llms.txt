@@ -12,7 +12,7 @@ flutter pub add magic_camera
 
 - iOS: add `NSCameraUsageDescription` to `ios/Runner/Info.plist`.
 - macOS: add it to `macos/Runner/Info.plist`, and `com.apple.security.device.camera` to both `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`.
-- Android: nothing for the camera. There is no provider to register.
+- Android: nothing for the camera; codes, labels and an own model each need their switch (Platforms, below). There is no provider to register.
 
 ```dart
 import 'package:flutter/widgets.dart';
@@ -55,7 +55,7 @@ Future<void> takePhoto(BuildContext context) async {
 ## Platforms
 
 - Android 7.0 (API 24), iOS 15.0, macOS 12.0 and browsers over HTTPS or `localhost`. tvOS, Windows and Linux are not supported.
-- Android ML Kit switches in `android/gradle.properties`: `magic_camera.codes` (on), `magic_camera.labels` (off), `magic_camera.model` (off). Off means `DetectorIssue.missingLibrary`.
+- Android ML Kit switches in `android/gradle.properties`, all off by default: `magic_camera.codes=true` for `CodeDetector`, `magic_camera.labels=true` for `LabelDetector`, `magic_camera.model=true` for `ModelDetector`. Off means `DetectorIssue.missingLibrary`.
 - Apple uses Vision and Core ML only; nothing extra ships.
 - Web: codes work without set-up (`BarcodeDetector`, else a bundled `zxing-wasm`); labels and own model need `dart run magic:dowel camera:web-vision`, after `dart run magic:dowel install` and `plugin:install magic_camera`. No photo flash on the web.
 - Permissions: `CAMERA` merged in, `ACCESS_NETWORK_STATE` from CameraX, `INTERNET` from ML Kit once a switch is on. The package never declares `RECORD_AUDIO`.

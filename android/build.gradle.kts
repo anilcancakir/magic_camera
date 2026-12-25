@@ -71,15 +71,12 @@ android {
 }
 
 /**
- * The configuration of a library that the app switches with [property] in its
- * `gradle.properties`. Off, the package compiles against it and the app ships
- * without it.
+ * The configuration of a library that the app switches on with [property] in
+ * its `gradle.properties`. Without that the package compiles against it and the
+ * app ships without it.
  */
-fun optional(
-    property: String,
-    isOnByDefault: Boolean,
-): String {
-    val isOn = providers.gradleProperty(property).orNull?.toBoolean() ?: isOnByDefault
+fun optional(property: String): String {
+    val isOn = providers.gradleProperty(property).orNull.toBoolean()
 
     return if (isOn) "implementation" else "compileOnly"
 }
@@ -94,9 +91,9 @@ dependencies {
     // CameraX brings it, but not for compiling.
     implementation("androidx.exifinterface:exifinterface:1.4.2")
 
-    add(optional("magic_camera.codes", isOnByDefault = true), "com.google.mlkit:barcode-scanning:17.3.0")
-    add(optional("magic_camera.labels", isOnByDefault = false), "com.google.mlkit:image-labeling:17.0.9")
-    add(optional("magic_camera.model", isOnByDefault = false), "com.google.mlkit:image-labeling-custom:17.0.3")
+    add(optional("magic_camera.codes"), "com.google.mlkit:barcode-scanning:17.3.0")
+    add(optional("magic_camera.labels"), "com.google.mlkit:image-labeling:17.0.9")
+    add(optional("magic_camera.model"), "com.google.mlkit:image-labeling-custom:17.0.3")
 
     testImplementation("junit:junit:4.13.2")
 }

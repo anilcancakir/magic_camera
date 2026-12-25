@@ -61,6 +61,9 @@ void main() {
       allOf(
         contains('NSCameraUsageDescription'),
         contains('com.apple.security.device.camera'),
+        contains('magic_camera.codes=true'),
+        contains('magic_camera.labels=true'),
+        contains('magic_camera.model=true'),
       ),
     );
   });

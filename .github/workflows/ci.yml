@@ -98,6 +98,23 @@ jobs:
         working-directory: ${{ runner.temp }}/app
         run: ${{ matrix.build }}
 
+      - name: Test the Android half's geometry and frame gate
+        if: matrix.platform == 'android'
+        working-directory: ${{ runner.temp }}/app/android
+        run: ./gradlew :magic_camera:testDebugUnitTest
+
+      # Only R8 notices a class of a library that the app left out.
+      - name: Build a release without and with every optional library
+        if: matrix.platform == 'android'
+        working-directory: ${{ runner.temp }}/app
+        run: |
+          cp android/gradle.properties "$RUNNER_TEMP/gradle.properties"
+          for switch in false true; do
+            cp "$RUNNER_TEMP/gradle.properties" android/gradle.properties
+            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" >> android/gradle.properties
+            flutter build apk --release
+          done
+
       # The build above took the package from Package.swift. Its output goes
       # first, so that nothing it compiled hides a mistake in the podspec.
       # `magic` brings `app_settings`, which has no podspec from 8.0.0 on, so an

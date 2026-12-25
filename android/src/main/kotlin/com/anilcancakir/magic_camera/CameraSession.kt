@@ -162,6 +162,9 @@ internal class CameraSession(
     /** Why it was closed from this side, once it is. */
     private var interruptedBy: String? = null
 
+    /** The app is in the background. It may be back before the camera is released. */
+    private var isAway = false
+
     private var isReleasing = false
 
     /** The camera is free. */
@@ -447,6 +450,7 @@ internal class CameraSession(
 
     /** Closes the camera and then reports [reason]. A recording that runs is finished and reported before. */
     fun interrupt(reason: String) {
+        if (reason == "background") isAway = true
         if (isEnding) return
         if (opening != null) return lose(reason)
 
@@ -458,6 +462,7 @@ internal class CameraSession(
                     interruptedBy = reason
                     send("interrupted", mapOf("reason" to reason))
                     if (reason == "inUse" || reason == "disconnected") reportWhenAvailable()
+                    if (reason == "background" && !isAway) send("resumable", emptyMap())
                 }
             }
         }
@@ -469,6 +474,7 @@ internal class CameraSession(
 
     /** The app is in front again. */
     fun resume() {
+        isAway = false
         if (interruptedBy == "background") send("resumable", emptyMap())
     }
 
@@ -704,6 +710,9 @@ internal class CameraSession(
         if (capturing != null) return result.error("busy", "A photo is being taken.", null)
         if (photos !in bound) {
             return result.error("unsupported", "This camera takes no photo while it records.", null)
+        }
+        if (flash == "on" && camera?.cameraInfo?.hasFlashUnit() != true) {
+            return result.error("unsupported", "This camera has no flash.", null)
         }
 
         capturing = result

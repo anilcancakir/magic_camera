@@ -46,21 +46,34 @@ class ReadersTest {
     }
 
     @Test
-    fun `a model that never read is made again`() {
+    fun `a reader that failed is kept`() {
         read(DetectorKind.MODEL, Reading.Failed(null))
         runCatching { readers.use(spec(DetectorKind.MODEL), ::make, {}) { _, _ -> error("broken") } }
         read(DetectorKind.MODEL)
 
-        assertEquals(3, made)
+        assertEquals(1, made)
     }
 
     @Test
-    fun `a picture that fails does not cost a model that has read`() {
-        read(DetectorKind.MODEL)
-        read(DetectorKind.MODEL, Reading.Failed(null))
+    fun `a reader that could not be made is made by the next one`() {
+        runCatching { readers.use(spec(DetectorKind.MODEL), { error("no file") }, {}) { _, _ -> } }
         read(DetectorKind.MODEL)
 
         assertEquals(1, made)
+    }
+
+    @Test
+    fun `a new reader is not made while another one reads`() {
+        read(DetectorKind.LABELS)
+        var endOld: (Reading) -> Unit = {}
+        readers.use(spec(DetectorKind.LABELS), ::make, {}) { _, done -> endOld = done }
+
+        val isMade = CountDownLatch(1)
+        val makeNew = { make().also { isMade.countDown() } }
+        thread { readers.use(spec(DetectorKind.MODEL), makeNew, {}) { _, done -> done(found) } }
+        assertFalse(isMade.await(100, TimeUnit.MILLISECONDS))
+        endOld(found)
+        assertTrue(isMade.await(5, TimeUnit.SECONDS))
     }
 
     @Test

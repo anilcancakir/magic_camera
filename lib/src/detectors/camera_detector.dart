@@ -254,7 +254,7 @@ class ModelDetector extends ClassifierDetector {
   final String? web;
 
   /// The names of the model's outputs in their order, for a file that does not
-  /// carry them.
+  /// carry them. Without either, a class has an empty name and its index.
   final List<String> labels;
 
   /// The classes that count, null for all of them. A model with a class for

@@ -422,6 +422,17 @@ void main() {
       expect(find.byType(CameraPage), findsNothing);
       expect(await result, isNull);
     });
+
+    testWidgets('presses them with Enter in a browser', (
+      WidgetTester tester,
+    ) async {
+      final (Future<MagicFile?> result,) = await open(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      Actions.invoke(primaryFocus!.context!, const ButtonActivateIntent());
+      await tester.pumpAndSettle();
+      expect(await result, isNull);
+    });
   });
 
   group('a phase without a picture', () {

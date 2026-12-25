@@ -11,7 +11,7 @@ A camera plugin for Flutter on Android, iOS and macOS: one `CameraSession` that 
 | `flutter test --coverage`, `flutter analyze --no-fatal-infos`, `dart format .`, `flutter pub publish --dry-run` | Tests, static analysis, format, pre-publish check |
 | `python3 tool/check-docs.py` | Docs gate; run it after any `doc/` change |
 
-The native halves have no test: after a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`, `flutter build macos --debug`).
+After a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`, `flutter build macos --debug`). The `swiftc` programs in `test/darwin/` test `Geometry`, `FrameGate`, `Picture`, `ModelStore`, `Detector` and `MovieWriter`; `ci.yml` has the commands. Nothing tests a live camera, so try a change to a session on a device or an emulator, on Android in a release build too.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ lib/
     ├── camera_device.dart, camera_failure.dart, camera_picture.dart
     └── cli/                     # MagicCameraDowelProvider; imports `dart:` and the dowel barrel only
 android/                         # Kotlin: MagicCameraPlugin, and the manifest with CAMERA
-darwin/                          # iOS and macOS Swift: MagicCameraPlugin, Package.swift and the podspec
+darwin/                          # iOS and macOS Swift: MagicCameraPlugin (channel), CameraSession (one opening), CaptureCamera (AVFoundation), FramePipeline, Detector, MovieWriter; Package.swift and the podspec
 install.yaml                     # Post-install message only
 example/                         # One page; `flutter create` adds the platform folders
 doc/                             # User docs, published by the docs site: getting-started/

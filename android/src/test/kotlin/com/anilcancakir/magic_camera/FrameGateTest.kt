@@ -31,17 +31,19 @@ class FrameGateTest {
     fun `a closed gate lets nothing in`() {
         val gate = FrameGate(everyMs = 0)
 
-        assertTrue(gate.close())
+        gate.close()
+
         assertFalse(gate.enter(0))
     }
 
     @Test
-    fun `what is in flight at the close ends the use`() {
+    fun `nobody wants what was in flight at the close`() {
         val gate = FrameGate(everyMs = 0)
         gate.enter(0)
 
-        assertFalse("nothing may be closed under a frame", gate.close())
-        assertFalse("its result is not wanted", gate.leave())
+        gate.close()
+
+        assertFalse(gate.leave())
     }
 
     @Test

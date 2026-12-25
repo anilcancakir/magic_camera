@@ -28,8 +28,6 @@ internal abstract class MlKitReader<T>(
             onRead(if (it.isSuccessful) readingOf(it.result, picture) else Reading.Failed(it.exception))
         }
     }
-
-    override fun close() = client.close()
 }
 
 internal fun readingOf(labels: List<ImageLabel>): Reading =

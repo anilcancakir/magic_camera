@@ -23,10 +23,7 @@ internal class FrameGate(
         return true
     }
 
-    /**
-     * Whether the result is still wanted. When it is not, the detector is no
-     * longer used and the caller closes it.
-     */
+    /** Whether the result is still wanted. */
     @Synchronized
     fun leave(): Boolean {
         isBusy = false
@@ -34,12 +31,10 @@ internal class FrameGate(
         return !isClosed
     }
 
-    /** Whether nothing is in flight. When something is, its [leave] tells to close the detector. */
+    /** Lets nothing in any more, and makes what is in flight unwanted. */
     @Synchronized
-    fun close(): Boolean {
+    fun close() {
         isClosed = true
-
-        return !isBusy
     }
 }
 

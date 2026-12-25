@@ -57,6 +57,8 @@ ML Kit is optional and switched per app in `android/gradle.properties`:
 
 A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone.
 
+What a detector loads on its first use stays in memory until the app's process ends: ML Kit can crash an app when one of its models closes while another one reads.
+
 - Where a device cannot analyse, preview, take photos and record at once, detectors answer `pausedWhileRecording` during a recording and come back after it. Some such devices also take no photo while they record: `capture` throws `unsupported`.
 - The app in the background closes the camera. A lost camera is reported as `inUse`, `disconnected` or `failed`.
 - `startRecording(audio: true)` needs the microphone permission already granted: ask with `Camera.permission` first.

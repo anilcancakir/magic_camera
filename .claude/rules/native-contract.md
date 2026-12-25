@@ -1,0 +1,46 @@
+---
+paths:
+  - "android/**"
+  - "darwin/**"
+  - "lib/src/platform/**"
+  - "lib/src/web/**"
+  - "test/support/fake_camera_channel.dart"
+---
+
+# Native contract
+
+One `MethodChannel`, `magic_camera`, both directions, standard codec. Dart decides rules (thresholds, enter and leave, windows, automatic capture, elapsed time); native opens a camera, analyses, writes files and reports. Every session message carries `id` (64 bit, issued by Dart), and native reports nothing about an id that is not the current one. All replies and reports on the platform main thread. Durations in ms.
+
+Coordinates: normalised 0..1, origin top left, in the upright, unmirrored picture. `bounds` and `crop` are `{left, top, width, height}`. Dart mirrors for display.
+
+| Dart to native | Arguments | Answer |
+|----------------|-----------|--------|
+| `reset` | none | null; first call of a Dart side, closes whatever is open, deletes unfinished recordings |
+| `cameras` | none | list of `{id, name, lens: front/back/external}`; asks no permission |
+| `permission` | `{kind: camera/microphone, ask: bool}` | `granted`, `denied`, `undetermined` |
+| `open` | `{id, cameraId?, lens, resolution: medium/high/max, detectors: [detector], video: bool, audio: bool}` | `picture`, once the first frame is there. Asks for the camera permission itself. Closes an open session first. `video` announces that recording may follow |
+| `close` | `{id}` | null, also for an id that is not current; the answer comes when the camera is released |
+| `setDetectors` | `{id, detectors: [detector]}` | null; no restart; unchanged keys keep running |
+| `set` | `{id, torch?, zoom?, exposure?, focus: {x, y}?, focusLocked?}` | null; only the keys present change; error `unsupported` |
+| `capture` | `{id, crop: {left, top, width, height}?, maxSide?, quality, flash: off/on/auto, mirror}` | `{path, width, height}`, an upright JPEG in the cache directory |
+| `startRecording` | `{id, audio, maxDuration?}` | null once writing |
+| `stopRecording` | `{id}` | `{path, width, height, duration}` |
+| `read` | `{path?, bytes?, detectors: [detector]}` | list of `result` maps without `id`, or `{detector, reason}` for one that could not look; needs no session |
+
+| Native to Dart | Arguments | Meaning |
+|----------------|-----------|---------|
+| `picture` | `{id, width, height, quarterTurns, mirrored}` | size or turn changed |
+| `result` | `{id, detector, codes: [{value, format, bounds, corners: [x, y, ...]}]}` or `{id, detector, labels: [{label, index, confidence}]}` | one per analysed frame, empty lists included; labels under 0.05 are left out |
+| `frame` | `{id, detector, bytes, width, height}` | upright JPEG, for kind `frames` |
+| `detector` | `{id, detector, reason}` | why it does not run: `unsupportedPlatform`, `missingLibrary`, `modelFailed`, `pausedWhileRecording`; null when it runs again |
+| `interrupted` | `{id, reason}` | `inUse`, `background`, `multitasking`, `disconnected`, `failed`; the camera is already closed. Comes after `recorded` when a recording ran |
+| `resumable` | `{id}` | the cause of the last interruption is gone |
+| `recorded` | `{id, path, width, height, duration, reason}` | a recording ended by itself: `maxDuration`, `interrupted`; `path` is null when no playable file was left |
+
+- `detector`: `{key, kind: codes/labels/model/frames, every, formats?, asset?, maxSide?, quality?}`; `asset` is a Flutter asset key. Formats: `qr, ean13, ean8, upcA, upcE, code128, code39, code93, itf, codabar, dataMatrix, pdf417, aztec`. Asked for `upcA`, native also looks for EAN-13 and reports the format it was given; Dart normalises.
+- `picture`: `{textureId, width, height, quarterTurns, mirrored, cameraId, lens, abilities: {torch, flash, focusPoint, focusLock, video, minZoom, maxZoom, minExposure, maxExposure}}`. Width and height are upright; `quarterTurns` are the clockwise turns Dart gives the texture (0 on Apple); `mirrored`: the texture itself is mirrored.
+- Errors: `denied`, `noCamera`, `inUse`, `microphoneDenied`, `unsupported`, `interrupted`, `busy`, `failed`. The message is for a log and holds no personal data.
+- Per detector one frame in flight; a frame that comes meanwhile is dropped, never queued; `every` is the minimum interval; the frame is released in every path; a result of a removed detector is dropped. The camera is closed when the engine detaches.
+- Models: `.mlmodel` on Apple (compiled once, cached by content hash), `.tflite` on Android. A failed one answers `modelFailed`; the session goes on.
+- The browser half has no channel and follows the same rules, except that it reports labels from 0.005 on: its default model spreads food over 45 classes that count together.
+

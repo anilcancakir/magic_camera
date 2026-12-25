@@ -3,7 +3,6 @@ package com.anilcancakir.magic_camera
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.Image
-import java.io.Closeable
 
 /** What a detector looks for, as Dart asks for it. */
 internal data class DetectorSpec(
@@ -110,7 +109,7 @@ internal data class Label(
     val confidence: Double,
 )
 
-internal interface Reader : Closeable {
+internal interface Reader {
     /** Calls [onRead] once, on any thread. [picture] stays valid until then. */
     fun read(
         picture: Picture,
@@ -118,7 +117,7 @@ internal interface Reader : Closeable {
     )
 }
 
-/** The reader of [spec], whose library must be there. */
+/** A new reader of [spec], whose library must be there. [Readers] keeps it. */
 internal fun readerOf(
     context: Context,
     spec: DetectorSpec,

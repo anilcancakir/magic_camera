@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-25
+
+### Documentation
+
+- The Platforms page covers what the package does on each platform, and nothing else.
+
 ## [1.0.0] - 2026-12-25
 
 ### Added

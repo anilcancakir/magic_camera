@@ -1,7 +1,7 @@
 ---
 name: magic-camera
 description: "Take photos and video, read bar codes, spot food and run your own classifier with one camera session or a ready full screen page on Android, iOS, macOS and the web, and fake it in tests."
-version: 1.0.0
+version: 1.0.1
 when_to_use: "Use when code imports package:magic_camera, touches Camera, CameraSession, CameraPage or FakeCamera, or an app needs a camera screen, a code scanner or a food hint."
 ---
 

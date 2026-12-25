@@ -1,5 +1,5 @@
 name: magic_camera_example
-description: An app that depends on magic_camera and shows a page saying that the camera comes next.
+description: One screen for each way to use magic_camera, with every result written out.
 publish_to: 'none'
 
 environment:

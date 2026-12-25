@@ -99,7 +99,9 @@ iOS and macOS need `NSCameraUsageDescription`, a sandboxed macOS app the camera 
 <a name="verification-status"></a>
 ## Verification Status
 
-No part of the package has run on a physical phone or tablet yet.
+- iPhone 11 and Lenovo Tab M10 (3rd generation, Android 12), by hand: photos, a framed photo, codes, food, automatic capture, video that ends at its longest duration or in the background, both cameras in every rotation, and the ready page.
+- MacBook and Chrome on a Mac: photos, a framed photo, video and frames from a real camera; codes and food only from pictures.
+- Not tried yet: an iPad, an Android phone, Safari and Firefox.
 
 <a name="related-documentation"></a>
 ## Related Documentation

@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
   - `capture` with a crop to the view or to a `CameraWindow`, `AutoCapture`, `startRecording` and `stopRecording`, torch, zoom, exposure and focus.
   - `Camera`: `isSupported`, `cameras`, `permission`, `read` for a stored photo, and `fake` for tests.
   - `CameraView` and `CameraFrame` for an app's own screen, and `Camera.open` with `CameraPage`, a full screen camera whose every part an app can replace.
-- A native plugin on the `magic_camera` channel for Android (API 24 and later), iOS 15.0 and later and macOS 12.0 and later, which answers `reset` and nothing else.
+- The camera on iOS 15.0 and later and macOS 12.0 and later: live picture, photos, MP4 video with or without sound, torch, zoom, exposure and focus. Codes and labels are read with Vision, and an app's own `.mlmodel` runs with Core ML. It uses system frameworks only.
+- A native plugin on the `magic_camera` channel for Android (API 24 and later), which answers `reset` and nothing else.
 - The Android manifest entries (`CAMERA`, the camera as an optional feature), merged into the app by Gradle.
 - `install.yaml` for `dart run magic:dowel plugin:install magic_camera`, which lists the usage string and the macOS entitlement the app has to add.

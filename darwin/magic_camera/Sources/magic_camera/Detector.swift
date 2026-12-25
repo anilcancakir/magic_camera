@@ -189,7 +189,7 @@ final class ModelAnalyser: Analyser {
       let numbers = output.featureValue.multiArrayValue
     {
       return .labels(
-        (0..<numbers.count).compactMap { label("\($0)", $0, numbers[$0].floatValue) })
+        (0..<numbers.count).compactMap { label("", $0, numbers[$0].floatValue) })
     }
     throw PictureError(message: "The model is not a classifier.")
   }

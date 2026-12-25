@@ -1,6 +1,6 @@
 # Magic Camera Plugin
 
-A camera plugin for Flutter on Android, iOS and macOS. Today it is a scaffold: the native plugin answers `reset`, the library exports nothing and there is no camera API. It depends on `magic`, which nothing imports yet, and on `dowel` for the installer.
+A camera plugin for Flutter on Android, iOS and macOS: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, with `FakeCamera` for tests. The web answers "not supported" for now, and there is no widget yet. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer.
 
 **Version:** 1.0.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: an app that adds the package gets no `RECORD_AUDIO` permission.
 
@@ -17,9 +17,15 @@ The native halves have no test: after a change under `android/` or `darwin/`, bu
 
 ```
 lib/
-├── magic_camera.dart            # Barrel export, the only public runtime API; exports nothing yet
+├── magic_camera.dart            # Barrel export, the only public runtime API
 ├── cli.dart                     # Flutter-free barrel: the dowel provider only
 └── src/
+    ├── facades/                 # camera.dart (static facade, Camera.read), fake_camera.dart
+    ├── session/                 # camera_session.dart (rules of a session), camera_hub.dart (the one camera: ids, reset, serialised close), detector_runner.dart (rules of one detector), state, phases, events, auto_capture.dart
+    ├── detectors/               # camera_detector.dart (every detector, thresholds and label names per platform), presence.dart (there or gone), camera_result.dart
+    ├── window/                  # camera_viewport.dart (view to picture and back), camera_window.dart
+    ├── platform/                # camera_platform.dart (interface), native_event.dart, channel_camera_platform.dart, web_camera_platform.dart (stub); default_camera_platform.dart picks `_io` or `_web`
+    ├── camera_device.dart, camera_failure.dart, camera_picture.dart
     └── cli/                     # MagicCameraDowelProvider; imports `dart:` and the dowel barrel only
 android/                         # Kotlin: MagicCameraPlugin, and the manifest with CAMERA
 darwin/                          # iOS and macOS Swift: MagicCameraPlugin, Package.swift and the podspec
@@ -31,11 +37,39 @@ skills/magic-camera/             # Agent skill, installed with `npx skills add a
 
 ## Native Contract
 
-One `MethodChannel`, `magic_camera`. Every other method answers "not implemented".
+One `MethodChannel`, `magic_camera`, both directions, standard codec. Dart decides rules (thresholds, enter and leave, windows, automatic capture, elapsed time); native opens a camera, analyses, writes files and reports. Every session message carries `id` (64 bit, issued by Dart), and native reports nothing about an id that is not the current one. All replies and reports on the platform main thread. Durations in ms.
 
-| Direction | Method | Arguments | Answer |
-|-----------|--------|-----------|--------|
-| Dart to native | `reset` | none | null |
+Coordinates: normalised 0..1, origin top left, in the upright, unmirrored picture. `bounds` and `crop` are `{left, top, width, height}`. Dart mirrors for display.
+
+| Dart to native | Arguments | Answer |
+|----------------|-----------|--------|
+| `reset` | none | null; first call of a Dart side, closes whatever is open, deletes unfinished recordings |
+| `cameras` | none | list of `{id, name, lens: front/back/external}`; asks no permission |
+| `permission` | `{kind: camera/microphone, ask: bool}` | `granted`, `denied`, `undetermined` |
+| `open` | `{id, cameraId?, lens, resolution: medium/high/max, detectors: [detector], video: bool, audio: bool}` | `picture`, once the first frame is there. Asks for the camera permission itself. Closes an open session first. `video` announces that recording may follow |
+| `close` | `{id}` | null, also for an id that is not current; the answer comes when the camera is released |
+| `setDetectors` | `{id, detectors: [detector]}` | null; no restart; unchanged keys keep running |
+| `set` | `{id, torch?, zoom?, exposure?, focus: {x, y}?, focusLocked?}` | null; only the keys present change; error `unsupported` |
+| `capture` | `{id, crop: {left, top, width, height}?, maxSide?, quality, flash: off/on/auto, mirror}` | `{path, width, height}`, an upright JPEG in the cache directory |
+| `startRecording` | `{id, audio, maxDuration?}` | null once writing |
+| `stopRecording` | `{id}` | `{path, width, height, duration}` |
+| `read` | `{path?, bytes?, detectors: [detector]}` | list of `result` maps without `id`, or `{detector, reason}` for one that could not look; needs no session |
+
+| Native to Dart | Arguments | Meaning |
+|----------------|-----------|---------|
+| `picture` | `{id, width, height, quarterTurns, mirrored}` | size or turn changed |
+| `result` | `{id, detector, codes: [{value, format, bounds, corners: [x, y, ...]}]}` or `{id, detector, labels: [{label, index, confidence}]}` | one per analysed frame, empty lists included; labels under 0.05 are left out |
+| `frame` | `{id, detector, bytes, width, height}` | upright JPEG, for kind `frames` |
+| `detector` | `{id, detector, reason}` | why it does not run: `unsupportedPlatform`, `missingLibrary`, `modelFailed`, `pausedWhileRecording`; null when it runs again |
+| `interrupted` | `{id, reason}` | `inUse`, `background`, `multitasking`, `disconnected`, `failed`; the camera is already closed. Comes after `recorded` when a recording ran |
+| `resumable` | `{id}` | the cause of the last interruption is gone |
+| `recorded` | `{id, path, width, height, duration, reason}` | a recording ended by itself: `maxDuration`, `interrupted`; `path` is null when no playable file was left |
+
+- `detector`: `{key, kind: codes/labels/model/frames, every, formats?, asset?, maxSide?, quality?}`; `asset` is a Flutter asset key. Formats: `qr, ean13, ean8, upcA, upcE, code128, code39, code93, itf, codabar, dataMatrix, pdf417, aztec`. Asked for `upcA`, native also looks for EAN-13 and reports the format it was given; Dart normalises.
+- `picture`: `{textureId, width, height, quarterTurns, mirrored, cameraId, lens, abilities: {torch, flash, focusPoint, focusLock, video, minZoom, maxZoom, minExposure, maxExposure}}`. Width and height are upright; `quarterTurns` are the clockwise turns Dart gives the texture (0 on Apple); `mirrored`: the texture itself is mirrored.
+- Errors: `denied`, `noCamera`, `inUse`, `microphoneDenied`, `unsupported`, `interrupted`, `busy`, `failed`. The message is for a log and holds no personal data.
+- Per detector one frame in flight; a frame that comes meanwhile is dropped, never queued; `every` is the minimum interval; the frame is released in every path; a result of a removed detector is dropped. The camera is closed when the engine detaches.
+- Models: `.mlmodel` on Apple (compiled once, cached by content hash), `.tflite` on Android. A failed one answers `modelFailed`; the session goes on.
 
 ## Post-Change Checklist
 
@@ -53,6 +87,8 @@ Red, green, refactor: write a failing test, the minimum code to pass it, then cl
 
 ## Testing
 
+- `test/support/fake_camera_channel.dart` stands in for both native halves: it holds an answer back with `gates`, fails with `errors`, and reports with any id. Rules of time and place are tested on `Camera.fake()`, as an app would
+- Every rule of time is a `Timer`, so `testWidgets` and `pump` move it. End each test with `session.dispose()`
 - `test/cli/camera_dowel_provider_test.dart` holds the CLI tree to `dart:` and the dowel barrel, and `install.yaml` to the camera steps
 
 ## Key Gotchas
@@ -61,6 +97,7 @@ Red, green, refactor: write a failing test, the minimum code to pass it, then cl
 |---------|-----|
 | Importing Flutter or the runtime barrel from `lib/src/cli/` | The dowel dispatcher is pure Dart; only `dart:` and the dowel barrel |
 | Declaring `RECORD_AUDIO` or writing a usage string through `install.yaml` | The app that records sound adds its own; `install.yaml` only lists the steps |
+| `getTransformTo` between two branches of the render tree | It multiplies in the wrong order once one is scaled; go through the screen as `camera_window.dart` does |
 | Relative paths in `pubspec_overrides.yaml` | Use absolute ones; the file is never committed |
 
 ## Release

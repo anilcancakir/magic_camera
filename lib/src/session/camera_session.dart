@@ -1,0 +1,1032 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:magic/magic.dart' show MagicFile;
+
+import '../camera_device.dart';
+import '../camera_failure.dart';
+import '../camera_picture.dart';
+import '../detectors/camera_detector.dart';
+import '../detectors/camera_result.dart';
+import '../platform/camera_platform.dart';
+import '../platform/native_event.dart';
+import '../window/camera_viewport.dart';
+import '../window/camera_window.dart';
+import 'auto_capture.dart';
+import 'camera_event.dart';
+import 'camera_hub.dart';
+import 'camera_phase.dart';
+import 'camera_state.dart';
+import 'detector_runner.dart';
+
+/// One use of the camera: a picture that runs, and what is read from it, taken
+/// from it and recorded of it.
+///
+/// Nothing opens before [start]. The device has one camera: a session that
+/// starts puts the one before it in [CameraInterrupted] with
+/// [CameraInterruption.replaced], and that one can [start] again.
+///
+/// ```dart
+/// final codes = CodeDetector();
+/// final session = CameraSession(detect: [codes]);
+///
+/// session.events.listen((event) {
+///   if (event is CodeEntered) print(event.code.value);
+/// });
+/// await session.start();
+/// ```
+class CameraSession {
+  /// - [cameraId] wins over [lens].
+  /// - [video] announces that [startRecording] may follow; [audio] that its
+  ///   recordings have sound unless they say otherwise.
+  /// - [followLifecycle] closes the camera while the app is not on screen, and
+  ///   opens it again after an interruption that is over.
+  CameraSession({
+    List<CameraDetector> detect = const <CameraDetector>[],
+    this._lens = CameraLens.back,
+    this._cameraId,
+    this.resolution = CameraResolution.high,
+    this.video = false,
+    this.audio = false,
+    this._autoCapture,
+    this.cropWindow,
+    this.followLifecycle = true,
+  }) {
+    _useDetectors(detect);
+    _state = ValueNotifier<CameraState>(_snapshot());
+  }
+
+  final CameraResolution resolution;
+  final bool video;
+  final bool audio;
+  final bool followLifecycle;
+
+  /// What [CameraCrop.window] keeps.
+  CameraWindow? cropWindow;
+
+  CameraLens _lens;
+  String? _cameraId;
+
+  late final ValueNotifier<CameraState> _state;
+  final StreamController<CameraEvent> _events =
+      StreamController<CameraEvent>.broadcast();
+
+  List<DetectorRunner> _runners = <DetectorRunner>[];
+  int _lastKey = 0;
+
+  /// The device as of the last [start].
+  CameraHub? _hub;
+
+  /// The opening that is on its way or live. A report about any other changes
+  /// nothing.
+  CameraRun? _run;
+
+  /// The opening the platform took away, which may tell that its cause is gone.
+  CameraRun? _taken;
+
+  Future<void> _opened = Future<void>.value();
+  Future<void> _closed = Future<void>.value();
+
+  AppLifecycleListener? _lifecycle;
+  bool _wasAway = false;
+  bool _isDisposed = false;
+
+  CameraPhase _phase = const CameraIdle();
+  CameraPicture? _picture;
+  CameraControls _controls = const CameraControls();
+  List<CameraDevice> _devices = const <CameraDevice>[];
+  bool _isCapturing = false;
+
+  AutoCapture? _autoCapture;
+  Timer? _holding;
+  bool _hasFired = false;
+
+  RenderBox? _view;
+  BoxFit _fit = BoxFit.cover;
+  bool _isViewMirrored = false;
+
+  /// How the session stands, now and with every change.
+  ValueListenable<CameraState> get state => _state;
+
+  /// Everything that happens, repeats included. It ends with [dispose].
+  Stream<CameraEvent> get events => _events.stream;
+
+  List<CameraDetector> get detectors => <CameraDetector>[
+    for (final DetectorRunner runner in _runners) runner.detector,
+  ];
+
+  // ---------------------------------------------------------------------------
+  // Opening and closing
+  // ---------------------------------------------------------------------------
+
+  /// Opens the camera, and asks for the permission if the person was not asked
+  /// yet.
+  ///
+  /// Completes once the picture is live, or once it is clear that it will not
+  /// be: the phase then says why, and nothing is thrown for it. While the app is
+  /// not on screen the session waits as interrupted, if it follows the
+  /// lifecycle.
+  Future<void> start() {
+    _checkAlive();
+    if (_run != null) return _opened;
+
+    return _opened = _open();
+  }
+
+  /// Closes the camera, and completes once it is released.
+  ///
+  /// A photo that is being taken fails with [CameraFailure.interrupted]. A
+  /// recording is finished and arrives as [RecordingInterrupted].
+  Future<void> stop() {
+    _checkAlive();
+    _letGo();
+    if (_phase is! CameraIdle) _become(const CameraIdle());
+
+    return _closed;
+  }
+
+  /// Closes the camera for good, and completes once it is released. A recording
+  /// that still runs is deleted.
+  Future<void> dispose() {
+    if (_isDisposed) return _closed;
+
+    _isDisposed = true;
+    _letGo(keepRecording: false);
+    unawaited(_events.close());
+    _state.dispose();
+
+    return _closed;
+  }
+
+  /// Changes to the other side of the device, or to the next camera where there
+  /// is no other side. Opens nothing that was not open.
+  ///
+  /// Throws a [StateError] while a video is recorded, and a [CameraException]
+  /// where there is no second camera ([CameraAbilities.cameraSwitch]).
+  Future<void> switchCamera() async {
+    final CameraPicture picture = _live.$2;
+    final CameraLens other = picture.lens == CameraLens.front
+        ? CameraLens.back
+        : CameraLens.front;
+    if (_devices.any((CameraDevice device) => device.lens == other)) {
+      return switchTo(lens: other);
+    }
+    if (_devices.length < 2) {
+      throw const CameraException(
+        CameraFailure.unsupported,
+        'There is no second camera.',
+      );
+    }
+
+    final int here = _devices.indexWhere(
+      (CameraDevice device) => device.id == picture.cameraId,
+    );
+    final CameraDevice next = _devices[(here + 1) % _devices.length];
+
+    return switchTo(lens: next.lens, cameraId: next.id);
+  }
+
+  /// Uses another camera from now on, at once when one is open. [cameraId] wins
+  /// over [lens]. Throws a [StateError] while a video is recorded.
+  Future<void> switchTo({
+    CameraLens lens = CameraLens.back,
+    String? cameraId,
+  }) async {
+    _checkAlive();
+    if (_run?.recording != null) {
+      throw StateError('The camera cannot change during a recording.');
+    }
+
+    _lens = lens;
+    _cameraId = cameraId;
+    if (_run == null) return;
+
+    _drop();
+    await (_opened = _open());
+  }
+
+  Future<void> _open() async {
+    final CameraHub hub = _hub = CameraHub.current;
+    _forgetTaken();
+
+    // 1. Nothing is asked of a platform without a camera.
+    if (!hub.platform.isSupported) {
+      return _become(
+        const CameraUnavailable(CameraUnavailability.unsupportedPlatform),
+      );
+    }
+
+    // 2. There is one camera, and none for an app that is not on screen.
+    hub.take(this, _replaced);
+    if (followLifecycle) {
+      _lifecycle ??= AppLifecycleListener(onStateChange: (_) => _followApp());
+      if (isAppAway) {
+        _wasAway = true;
+        return _become(const CameraInterrupted(CameraInterruption.background));
+      }
+    }
+
+    // 3. From here on the opening has a name, and may be dropped at any time.
+    final CameraRun run = _run = hub.begin(_hear);
+    for (final DetectorRunner runner in _runners) {
+      runner.restart();
+    }
+    _become(const CameraOpening());
+
+    try {
+      final CameraPicture picture = await run.untilEnd(_openPlatform(run));
+      if (!identical(_run, run)) return;
+
+      _picture = picture;
+      _become(const CameraLive());
+      unawaited(_findDevices(run));
+      if (run.hasStaleDetectors) await _sendDetectors(run);
+    } on CameraException catch (error) {
+      if (!identical(_run, run)) return;
+
+      // The camera is live when only the change of its detectors failed.
+      if (_picture != null) rethrow;
+
+      _run = null;
+      run.end();
+      hub.forget(run);
+      _become(_phaseAfter(error));
+    }
+  }
+
+  Future<CameraPicture> _openPlatform(CameraRun run) async {
+    await run.hub.ready;
+    await run.hub.lastClosed();
+    if (run.hasEnded) throw const CameraException(CameraFailure.interrupted);
+
+    run
+      ..reachedPlatform = true
+      ..hasStaleDetectors = false;
+
+    return run.platform.open(
+      OpenRequest(
+        id: run.id,
+        cameraId: _cameraId,
+        lens: _lens,
+        resolution: resolution,
+        detectors: _requests,
+        video: video,
+        audio: audio,
+      ),
+    );
+  }
+
+  static CameraPhase _phaseAfter(CameraException error) =>
+      switch (error.failure) {
+        CameraFailure.denied => const CameraDenied(),
+        CameraFailure.inUse => const CameraInterrupted(
+          CameraInterruption.inUse,
+        ),
+        CameraFailure.interrupted => const CameraInterrupted(
+          CameraInterruption.failed,
+        ),
+        CameraFailure.noCamera => CameraUnavailable(
+          CameraUnavailability.noCamera,
+          error.message,
+        ),
+        CameraFailure.microphoneDenied => CameraUnavailable(
+          CameraUnavailability.microphoneDenied,
+          error.message,
+        ),
+        CameraFailure.unsupported => CameraUnavailable(
+          CameraUnavailability.unsupportedPlatform,
+          error.message,
+        ),
+        CameraFailure.busy || CameraFailure.failed => CameraUnavailable(
+          CameraUnavailability.failed,
+          error.message,
+        ),
+      };
+
+  Future<void> _findDevices(CameraRun run) async {
+    final List<CameraDevice> devices;
+    try {
+      devices = await run.platform.cameras();
+    } on CameraException {
+      // The picture runs without a list; only the switch stays off.
+      return;
+    }
+    if (!identical(_run, run)) return;
+
+    _devices = devices;
+    final CameraPicture? picture = _picture;
+    if (picture == null || devices.length < 2) return;
+
+    _picture = picture.copyWith(
+      abilities: picture.abilities.withCameraSwitch(),
+    );
+    _refresh();
+  }
+
+  void _followApp() {
+    if (isAppAway) {
+      _wasAway = true;
+      if (_run == null) return;
+
+      _drop();
+      return _become(const CameraInterrupted(CameraInterruption.background));
+    }
+
+    if (!_wasAway) return;
+
+    _wasAway = false;
+    _reopen();
+  }
+
+  /// Opens again after an interruption, unless another session has the camera.
+  void _reopen() {
+    final CameraPhase phase = _phase;
+    if (phase is! CameraInterrupted) return;
+    if (phase.reason == CameraInterruption.replaced) return;
+
+    _opened = _open();
+  }
+
+  void _replaced() {
+    _forgetTaken();
+    if (_run == null && _phase is! CameraInterrupted) return;
+
+    _drop();
+    _become(const CameraInterrupted(CameraInterruption.replaced));
+  }
+
+  /// Everything that ends a use of the camera by the app's own wish.
+  void _letGo({bool keepRecording = true}) {
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    _wasAway = false;
+    _hub?.leave(this);
+    _forgetTaken();
+    _drop(keepRecording: keepRecording);
+  }
+
+  void _forgetTaken() {
+    final CameraRun? taken = _taken;
+    if (taken == null) return;
+
+    _taken = null;
+    taken.hub.forget(taken);
+  }
+
+  /// Leaves the current opening at once and lets the platform close it behind
+  /// that. The next opening waits for it, and answers an error of it.
+  void _drop({bool keepRecording = true}) {
+    final CameraRun? run = _run;
+    if (run == null) return;
+
+    _forgetPicture(run);
+    if (!run.reachedPlatform) return run.hub.forget(run);
+
+    _closed = run.hub.closing(
+      run,
+      () => _close(run, keepRecording: keepRecording),
+    )..ignore();
+  }
+
+  void _forgetPicture(CameraRun run) {
+    _run = null;
+    _picture = null;
+    _controls = const CameraControls();
+    _isCapturing = false;
+    for (final DetectorRunner runner in _runners) {
+      runner.clear();
+    }
+    _watchHold();
+    run.end();
+  }
+
+  Future<void> _close(CameraRun run, {required bool keepRecording}) async {
+    final RecordingRun? recording = run.recording;
+    if (recording != null && recording.isWriting) {
+      if (keepRecording) {
+        if (!recording.isStopping) recording.isInterrupted = true;
+        await _finish(run, recording);
+      } else {
+        _settle(run, recording);
+      }
+    }
+
+    await run.platform.close(run.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Detectors
+  // ---------------------------------------------------------------------------
+
+  /// Looks for [detectors] from now on, without a restart. One that is in the
+  /// list before and after runs on undisturbed.
+  Future<void> setDetectors(List<CameraDetector> detectors) async {
+    _checkAlive();
+    _useDetectors(detectors);
+    _watchHold();
+    _refresh();
+    await _changeDetectors();
+  }
+
+  /// Stops [detector] while the picture runs on, or starts it again when
+  /// [muted] is false. What it saw is forgotten without a "left" event, and
+  /// enters anew.
+  Future<void> mute(CameraDetector detector, {bool muted = true}) async {
+    _checkAlive();
+    final DetectorRunner runner = _runners.firstWhere(
+      (DetectorRunner runner) => identical(runner.detector, detector),
+      orElse: () => throw ArgumentError.value(
+        detector,
+        'detector',
+        'The session does not have it',
+      ),
+    );
+    if (runner.isMuted == muted) return;
+
+    runner
+      ..isMuted = muted
+      ..restart();
+    _watchHold();
+    _refresh();
+    await _changeDetectors();
+  }
+
+  void _useDetectors(List<CameraDetector> detectors) {
+    final Map<CameraDetector, DetectorRunner> before =
+        Map<CameraDetector, DetectorRunner>.identity();
+    for (final DetectorRunner runner in _runners) {
+      before[runner.detector] = runner;
+    }
+
+    _runners = <DetectorRunner>[
+      for (final CameraDetector detector
+          in Set<CameraDetector>.identity()..addAll(detectors))
+        before.remove(detector) ?? DetectorRunner(detector, '${++_lastKey}'),
+    ];
+    for (final DetectorRunner removed in before.values) {
+      removed.clear();
+    }
+  }
+
+  List<DetectorRequest> get _requests => <DetectorRequest>[
+    for (final DetectorRunner runner in _runners) ?runner.request,
+  ];
+
+  Future<void> _changeDetectors() async {
+    final CameraRun? run = _run;
+    if (run == null) return;
+
+    if (_picture == null) {
+      run.hasStaleDetectors = true;
+    } else {
+      await _sendDetectors(run);
+    }
+  }
+
+  Future<void> _sendDetectors(CameraRun run) async {
+    try {
+      await run.platform.setDetectors(run.id, _requests);
+    } on CameraException {
+      // The next opening brings the detectors itself.
+      if (identical(_run, run)) rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // What the platform reports
+  // ---------------------------------------------------------------------------
+
+  void _hear(CameraRun run, NativeEvent event) {
+    switch (event) {
+      // These two come after an opening is over.
+      case NativeRecorded():
+        final RecordingRun? recording = run.recording;
+        if (recording == null) return;
+        if (event.isInterrupted) recording.isInterrupted = true;
+        _settle(run, recording, file: event.file);
+      case NativeResumable():
+        if (!identical(_taken, run)) return;
+        _emit(const CameraResumable());
+        if (followLifecycle && !isAppAway) _reopen();
+      case _ when !identical(_run, run):
+        return;
+      case NativeInterrupted():
+        _heardInterruption(run, event.reason);
+      case NativeDetectorIssue():
+        _heardIssue(event);
+      case _ when _picture == null:
+        return;
+      case NativePicture():
+        _picture = _picture!.copyWith(
+          size: event.size,
+          quarterTurns: event.quarterTurns,
+          mirrored: event.mirrored,
+        );
+        _refresh();
+      case NativeResult():
+        _heardResult(event.reading);
+      case NativeFrame():
+        final CameraDetector? detector = _running(event.detector)?.detector;
+        if (detector is! FrameSampler) return;
+        _emit(FrameSampled(detector, event.bytes, event.size));
+    }
+  }
+
+  /// The camera is closed already, so there is nothing to close.
+  void _heardInterruption(CameraRun run, CameraInterruption reason) {
+    _taken = run;
+    _forgetPicture(run);
+    _phase = CameraInterrupted(reason);
+
+    // The report of a recording that ran came before this one.
+    final RecordingRun? recording = run.recording;
+    if (recording != null && recording.isWriting) _settle(run, recording);
+
+    _become(CameraInterrupted(reason));
+  }
+
+  void _heardIssue(NativeDetectorIssue event) {
+    final DetectorRunner? runner = _running(event.detector);
+    if (runner == null || runner.issue == event.issue) return;
+
+    runner.issue = event.issue;
+    if (event.issue != null) runner.clear();
+    _watchHold();
+    _refresh();
+    _emit(DetectorIssueChanged(runner.detector, event.issue));
+  }
+
+  void _heardResult(NativeReading reading) {
+    final DetectorRunner? runner = _running(reading.detector);
+    if (runner == null) return;
+
+    final bool wasPresent = runner.status.isPresent;
+    final List<CameraEvent> events = runner.hear(
+      reading,
+      isInWindow: _isInWindow,
+    );
+
+    // Most frames show nothing and change nothing.
+    if (!wasPresent && events.isEmpty) return;
+
+    _watchHold();
+    _refresh();
+    events.forEach(_emit);
+  }
+
+  /// Null for a detector that was removed or muted while a report about it was
+  /// on its way.
+  DetectorRunner? _running(String key) {
+    for (final DetectorRunner runner in _runners) {
+      if (runner.key == key && !runner.isMuted) return runner;
+    }
+
+    return null;
+  }
+
+  bool _isInWindow(CodeDetector detector, CameraCode code) {
+    final CameraWindow? window = detector.readWindow;
+    if (window == null) return true;
+
+    return _inPicture(window)?.contains(code.bounds.center) ?? false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Photos
+  // ---------------------------------------------------------------------------
+
+  /// Takes one photo, an upright JPEG in the app's cache directory. It is as
+  /// the world is, not mirrored as the preview may be, unless [mirror] asks for
+  /// that. It waits for no detector.
+  ///
+  /// - [maxSide] is the longest side in pixels, after the crop.
+  /// - [quality] is the JPEG quality from 1 to 100.
+  ///
+  /// Throws a [StateError] without a live picture or while another photo is
+  /// being taken, and a [CameraException] when the camera fails, when it closes
+  /// meanwhile, or when [crop] has no place in the picture.
+  Future<MagicFile> capture({
+    CameraCrop crop = CameraCrop.none,
+    int? maxSide,
+    int quality = 90,
+    CameraFlash flash = CameraFlash.off,
+    bool mirror = false,
+  }) async {
+    final CameraRun run = _live.$1;
+    if (_isCapturing) throw StateError('A photo is being taken already.');
+
+    final CaptureRequest request = CaptureRequest(
+      crop: _areaOf(crop),
+      maxSide: maxSide,
+      quality: quality,
+      flash: flash,
+      mirror: mirror,
+    );
+    _isCapturing = true;
+    _refresh();
+
+    try {
+      return await run.untilEnd(run.platform.capture(run.id, request));
+    } finally {
+      if (identical(_run, run)) {
+        _isCapturing = false;
+        _refresh();
+      }
+    }
+  }
+
+  Rect? _areaOf(CameraCrop crop) {
+    if (crop == CameraCrop.none) return null;
+
+    final CameraWindow? window = cropWindow;
+    final Rect? area = switch (crop) {
+      CameraCrop.preview => viewport?.visible,
+      _ => window == null ? null : _inPicture(window),
+    };
+    if (area == null || area.isEmpty) {
+      throw CameraException(
+        CameraFailure.failed,
+        'The ${crop.name} to crop to has no place in the picture.',
+      );
+    }
+
+    return area;
+  }
+
+  AutoCapture? get autoCapture => _autoCapture;
+
+  /// Null turns it off. A new one counts from now.
+  set autoCapture(AutoCapture? value) {
+    _autoCapture = value;
+    _holding?.cancel();
+    _holding = null;
+    _hasFired = false;
+    _watchHold();
+  }
+
+  /// Brings the automatic photo in line with what is present now.
+  void _watchHold() {
+    final AutoCapture? auto = _autoCapture;
+    final bool isPresent =
+        auto != null &&
+        _runners.any(
+          (DetectorRunner runner) =>
+              identical(runner.detector, auto.on) && runner.status.isPresent,
+        );
+    if (!isPresent) _hasFired = false;
+
+    if (!isPresent || _hasFired || _run?.recording != null) {
+      _holding?.cancel();
+      _holding = null;
+      return;
+    }
+
+    _holding ??= Timer(auto.hold, () => _fire(auto));
+  }
+
+  Future<void> _fire(AutoCapture auto) async {
+    _holding = null;
+    _hasFired = true;
+
+    // The app is taking a photo of the same thing.
+    if (_isCapturing) return;
+
+    try {
+      final MagicFile file = await capture(
+        crop: auto.crop,
+        maxSide: auto.maxSide,
+        quality: auto.quality,
+        flash: auto.flash,
+        mirror: auto.mirror,
+      );
+      _emit(AutoCaptured(file));
+    } on CameraException catch (error) {
+      _emit(AutoCaptureFailed(error));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Video
+  // ---------------------------------------------------------------------------
+
+  /// Records the whole picture, whatever the windows are. Completes once the
+  /// camera writes.
+  ///
+  /// [maxDuration] ends it as [stopRecording] would. [audio] is the session's
+  /// own unless given; where the microphone is refused nothing starts and
+  /// [CameraFailure.microphoneDenied] is thrown.
+  ///
+  /// Throws a [StateError] without a live picture, during another recording,
+  /// and in a session that was not made with `video: true`.
+  Future<void> startRecording({Duration? maxDuration, bool? audio}) async {
+    final CameraRun run = _live.$1;
+    if (!video) throw StateError('CameraSession(video: true) records videos.');
+    if (run.recording != null) throw StateError('A video is recorded already.');
+
+    final RecordingRun recording = run.recording = RecordingRun(maxDuration);
+    _watchHold();
+    try {
+      await run.untilEnd(
+        run.platform.startRecording(
+          run.id,
+          audio: audio ?? this.audio,
+          maxDuration: maxDuration,
+        ),
+      );
+    } on CameraException {
+      run.recording = null;
+      _watchHold();
+      rethrow;
+    }
+
+    recording
+      ..isWriting = true
+      ..ticker = Timer.periodic(const Duration(milliseconds: 200), (
+        Timer timer,
+      ) {
+        recording.elapsed = const Duration(milliseconds: 200) * timer.tick;
+        _refresh();
+      });
+    _refresh();
+    _emit(const RecordingStarted());
+  }
+
+  /// Ends the recording. The file, MP4 on Apple and Android, is in the app's
+  /// cache directory. It arrives as [RecordingFinished] too.
+  ///
+  /// Throws a [StateError] when nothing is recorded, and a [CameraException]
+  /// when no playable file was left.
+  Future<MagicFile> stopRecording() async {
+    final CameraRun run = _live.$1;
+    final RecordingRun? recording = run.recording;
+    if (recording == null || !recording.isWriting) {
+      throw StateError('No video is being recorded.');
+    }
+
+    unawaited(_finish(run, recording));
+
+    return recording.file.future;
+  }
+
+  /// Asks the platform for the file, and completes once the recording is
+  /// settled, one way or the other.
+  Future<void> _finish(CameraRun run, RecordingRun recording) async {
+    if (!recording.isStopping) {
+      recording.isStopping = true;
+      try {
+        final MagicFile file = await run.platform.stopRecording(run.id);
+        _settle(run, recording, file: file);
+      } on CameraException catch (error) {
+        _settle(run, recording, error: error);
+      }
+    }
+
+    // Its error went to whoever asked for the file.
+    await recording.file.future.then<void>((_) {}, onError: (Object _) {});
+  }
+
+  void _settle(
+    CameraRun run,
+    RecordingRun recording, {
+    MagicFile? file,
+    CameraException error = const CameraException(CameraFailure.interrupted),
+  }) {
+    if (recording.file.isCompleted) return;
+
+    recording.ticker?.cancel();
+    run.recording = null;
+    file == null
+        ? recording.file.completeError(error)
+        : recording.file.complete(file);
+
+    _watchHold();
+    _refresh();
+    _emit(
+      file == null || recording.isInterrupted
+          ? RecordingInterrupted(file)
+          : RecordingFinished(file),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Controls
+  // ---------------------------------------------------------------------------
+
+  /// Throws a [CameraException] with [CameraFailure.unsupported] where
+  /// `state.value.abilities` has no torch. Every control needs a live picture,
+  /// or it throws a [StateError].
+  Future<void> setTorch(bool on) => _adjust(
+    torch: on,
+    then: (CameraControls now) => _with(now, torch: on),
+  );
+
+  /// 1 is the plain picture. Cut to the range the camera has.
+  Future<void> setZoom(double zoom) async {
+    final CameraAbilities abilities = _live.$2.abilities;
+    final double wanted = zoom.clamp(abilities.minZoom, abilities.maxZoom);
+
+    await _adjust(
+      zoom: wanted,
+      then: (CameraControls now) => _with(now, zoom: wanted),
+    );
+  }
+
+  /// In EV, 0 for the camera's own choice. Cut to the range the camera has.
+  Future<void> setExposure(double exposure) async {
+    final CameraAbilities abilities = _live.$2.abilities;
+    final double wanted = exposure.clamp(
+      abilities.minExposure,
+      abilities.maxExposure,
+    );
+
+    await _adjust(
+      exposure: wanted,
+      then: (CameraControls now) => _with(now, exposure: wanted),
+    );
+  }
+
+  /// Focuses on [point] of the view, in logical pixels from its top left. Needs
+  /// a view that shows the session.
+  Future<void> focusOn(Offset point) async {
+    final CameraViewport? viewport = this.viewport;
+    if (viewport == null) throw StateError('No view shows the session.');
+
+    await _adjust(
+      focus: viewport.pointToPicture(point),
+      then: (CameraControls now) => now,
+    );
+  }
+
+  Future<void> lockFocus(bool locked) => _adjust(
+    focusLocked: locked,
+    then: (CameraControls now) => _with(now, focusLocked: locked),
+  );
+
+  static CameraControls _with(
+    CameraControls now, {
+    bool? torch,
+    double? zoom,
+    double? exposure,
+    bool? focusLocked,
+  }) => CameraControls(
+    torch: torch ?? now.torch,
+    zoom: zoom ?? now.zoom,
+    exposure: exposure ?? now.exposure,
+    focusLocked: focusLocked ?? now.focusLocked,
+  );
+
+  Future<void> _adjust({
+    required CameraControls Function(CameraControls now) then,
+    bool? torch,
+    double? zoom,
+    double? exposure,
+    Offset? focus,
+    bool? focusLocked,
+  }) async {
+    final CameraRun run = _live.$1;
+    await run.untilEnd(
+      run.platform.set(
+        run.id,
+        torch: torch,
+        zoom: zoom,
+        exposure: exposure,
+        focus: focus,
+        focusLocked: focusLocked,
+      ),
+    );
+    if (!identical(_run, run)) return;
+
+    _controls = then(_controls);
+    _refresh();
+  }
+
+  // ---------------------------------------------------------------------------
+  // The view
+  // ---------------------------------------------------------------------------
+
+  /// How the picture lies in the view that shows it, null without a view or a
+  /// picture.
+  CameraViewport? get viewport {
+    final RenderBox? view = _view;
+    final CameraPicture? picture = _picture;
+    if (view == null || picture == null) return null;
+    if (!view.attached || !view.hasSize || view.size.isEmpty) return null;
+
+    return CameraViewport(
+      view: view.size,
+      picture: picture.size,
+      fit: _fit,
+      mirrored: _isViewMirrored,
+    );
+  }
+
+  /// Names [view] as the box the picture fills with [fit], [mirrored] as it is
+  /// shown. The last one counts. Its size and place are read when needed, so
+  /// only another fit or another mirroring has to be told again.
+  @internal
+  void attachView(
+    RenderBox view, {
+    required BoxFit fit,
+    required bool mirrored,
+  }) {
+    _view = view;
+    _fit = fit;
+    _isViewMirrored = mirrored;
+  }
+
+  @internal
+  void detachView(RenderBox view) {
+    if (identical(_view, view)) _view = null;
+  }
+
+  /// The live picture, null while there is none. It fills its box, which the
+  /// caller gives the proportions of `state.value.picture!.size`, and is
+  /// mirrored only if that says so.
+  @internal
+  Widget? buildPreview() {
+    final CameraRun? run = _run;
+    final CameraPicture? picture = _picture;
+    if (run == null || picture == null) return null;
+
+    return run.platform.buildPreview(run.id, picture);
+  }
+
+  /// Where [window] lies in the view now, for a frame drawn around it. Null
+  /// while it has no place.
+  Rect? placeInView(CameraWindow window) {
+    final RenderBox? view = _view;
+    if (view == null || !view.attached || !view.hasSize) return null;
+
+    return window.resolve(view.size, box: view);
+  }
+
+  Rect? _inPicture(CameraWindow window) {
+    final CameraViewport viewport =
+        this.viewport ??
+        CameraViewport(view: _picture!.size, picture: _picture!.size);
+    final Rect? area = window.resolve(
+      viewport.view,
+      box: this.viewport == null ? null : _view,
+    );
+
+    return area == null ? null : viewport.toPicture(area);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Telling the app
+  // ---------------------------------------------------------------------------
+
+  /// The opening and its picture. Every call that needs both asks here.
+  (CameraRun, CameraPicture) get _live {
+    _checkAlive();
+    final CameraRun? run = _run;
+    final CameraPicture? picture = _picture;
+    if (run == null || picture == null) {
+      throw StateError('The camera is not live.');
+    }
+
+    return (run, picture);
+  }
+
+  void _checkAlive() {
+    if (_isDisposed) throw StateError('The camera session is disposed.');
+  }
+
+  void _become(CameraPhase phase) {
+    if (_isDisposed) return;
+
+    _phase = phase;
+    _refresh();
+    _emit(PhaseChanged(phase));
+  }
+
+  void _refresh() {
+    if (!_isDisposed) _state.value = _snapshot();
+  }
+
+  void _emit(CameraEvent event) {
+    if (!_isDisposed) _events.add(event);
+  }
+
+  CameraState _snapshot() {
+    final RecordingRun? recording = _run?.recording;
+
+    return CameraState(
+      phase: _phase,
+      picture: _picture,
+      controls: _controls,
+      recording: recording == null || !recording.isWriting
+          ? null
+          : RecordingState(
+              elapsed: recording.elapsed,
+              maxDuration: recording.maxDuration,
+            ),
+      isCapturing: _isCapturing,
+      detectors: <CameraDetector, DetectorStatus>{
+        for (final DetectorRunner runner in _runners)
+          runner.detector: runner.status,
+      },
+    );
+  }
+}

@@ -111,7 +111,28 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
       // A frame may be linking right now, which the main thread must not wait for.
       pins.async { FrameMemories.shared.memory(for: key).pin(frames) }
       result(nil)
+    case "keep": Pictures.shared.keep(KeepOrder(arguments), Self.reply(result) { $0 })
+    case "render":
+      Pictures.shared.render(
+        RenderOrder(arguments),
+        Self.reply(result) { $0.map(FlutterStandardTypedData.init(bytes:)) })
+    case "readText":
+      Pictures.shared.readText(
+        picture: arguments["picture"] as! Int,
+        area: PictureArea(arguments["area"] as! [String: Double]),
+        words: arguments["words"] as! [String], languages: arguments["languages"] as! [String],
+        Self.reply(result) { $0?.map(\.map) })
     default: result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Answers from any queue, with what `carry` makes of the value for the channel.
+  private static func reply<Value>(
+    _ result: @escaping FlutterResult, _ carry: @escaping (Value) -> Any?
+  ) -> (Result<Value, Error>) -> Void {
+    let answer = Self.answer(result)
+    return { found in
+      DispatchQueue.main.async { answer(found.map(carry).mapError(CameraError.of)) }
     }
   }
 
@@ -146,6 +167,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     let answer = Self.answer(result)
     closeAll {
       FrameMemories.shared.clear()
+      Pictures.shared.clear()
       answer(Result { try self.files.deleteUnfinished() }.map { nil }.mapError(CameraError.of))
     }
   }
@@ -206,9 +228,12 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
 
   private func open(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
+    let detectors = Self.detectors(in: arguments)
+    if arguments["prepareText"] as! Bool, detectors.contains(where: { $0.follow != nil }) {
+      TextReading.prepare()
+    }
     let session = CameraSession(
-      id: arguments["id"] as! Int, settings: CameraSettings(arguments),
-      detectors: Self.detectors(in: arguments),
+      id: arguments["id"] as! Int, settings: CameraSettings(arguments), detectors: detectors,
       tools: SessionTools(
         cameras: cameras, textures: textures, view: registrar.viewController?.view,
         analysers: analysers, files: files))
@@ -265,5 +290,63 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     }
 
     session.close(then: then)
+  }
+}
+
+// MARK: - The pictures of tracks, as the channel carries them
+
+extension PictureArea {
+  fileprivate init(_ map: [String: Double]) {
+    self.init(
+      left: map["left"]!, top: map["top"]!, right: map["left"]! + map["width"]!,
+      bottom: map["top"]! + map["height"]!)
+  }
+}
+
+extension KeepOrder {
+  fileprivate init(_ map: [String: Any]) {
+    self.init(
+      follow: map["follow"] as! Int, frame: map["frame"] as? Int, number: map["as"] as? Int,
+      cuts: (map["crops"] as! [[String: Any]]).map {
+        Cut(
+          from: $0["from"] as! Int, number: $0["as"] as! Int,
+          area: PictureArea($0["area"] as! [String: Double]), maxSide: $0["maxSide"] as! Int)
+      },
+      drop: map["drop"] as! [Int])
+  }
+}
+
+extension RenderOrder {
+  fileprivate init(_ map: [String: Any]) {
+    /// Four numbers for each.
+    func fours(_ key: String) -> [[Int]] {
+      let list = map[key] as! FlutterStandardTypedData
+      var numbers = [Int32](repeating: 0, count: Int(list.elementCount))
+      _ = numbers.withUnsafeMutableBytes { list.data.copyBytes(to: $0) }
+      return stride(from: 0, to: numbers.count, by: 4).map { at in
+        numbers[at..<(at + 4)].map(Int.init)
+      }
+    }
+    self.init(
+      picture: map["picture"] as! Int, area: PictureArea(map["area"] as! [String: Double]),
+      drawing: Drawing(
+        width: map["width"] as! Int, height: map["height"] as! Int, pad: map["pad"] as! Int,
+        line: map["line"] as! Int,
+        outlines: fours("outlines").map {
+          PixelRect(left: $0[0], top: $0[1], right: $0[2], bottom: $0[3])
+        },
+        plates: fours("plates").map { Plate(x: $0[0], y: $0[1], dot: $0[2], number: $0[3]) }),
+      quality: map["quality"] as! Int)
+  }
+}
+
+extension TextLine {
+  /// As the channel carries it.
+  fileprivate var map: [String: Any] {
+    [
+      "text": text, "confidence": confidence,
+      "left": Double(bounds.minX), "top": Double(bounds.minY), "width": Double(bounds.width),
+      "height": Double(bounds.height),
+    ]
   }
 }

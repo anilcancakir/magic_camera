@@ -83,7 +83,8 @@ final class FramePipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     let time = CMSampleBufferGetPresentationTimeStamp(sample)
     onFrame?(buffer)
     write(buffer, at: time, angle: connection.turn(isFront: isFront))
-    for detector in detectors { detector.offer(buffer, at: time.seconds) }
+    // Those that follow share the one raw frame.
+    detectors.takeTurns { $0.offer(buffer, at: time.seconds) }
   }
 
   private func write(_ buffer: CVPixelBuffer, at time: CMTime, angle: Int) {

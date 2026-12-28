@@ -24,6 +24,7 @@ import 'detector_runner.dart';
 import 'heat_rule.dart';
 import 'motion_trail.dart';
 import 'object_follower.dart';
+import 'track_views.dart';
 
 typedef _SessionView = ({RenderBox box, BoxFit fit, bool mirrored});
 
@@ -49,6 +50,12 @@ class CameraSession {
   ///   recordings have sound unless they say otherwise.
   /// - [followLifecycle] closes the camera while the app is not on screen, and
   ///   opens it again after an interruption that is over.
+  /// - [analysis] is the size of the frames that are analysed and that the
+  ///   pictures of tracks are cut from. A larger one costs time and memory on
+  ///   every frame.
+  /// - [prepareText] has the text recogniser made ready when a session with an
+  ///   `ObjectDetector(follow: true)` starts, so that the first [readText] does
+  ///   not wait for it.
   /// - [slowWhenHot] runs every `ObjectDetector` less often on a warm device:
   ///   at most twice a second at [CameraHeat.serious] and once at
   ///   [CameraHeat.critical], until it was cooler for 30 seconds. Where the
@@ -65,6 +72,8 @@ class CameraSession {
     this.cropWindow,
     this.followLifecycle = true,
     this.slowWhenHot = true,
+    this.analysis = CameraAnalysis.standard,
+    this.prepareText = false,
   }) {
     _useDetectors(detect);
     _state = _StateNotifier(_snapshot());
@@ -75,6 +84,12 @@ class CameraSession {
   final bool audio;
   final bool followLifecycle;
   final bool slowWhenHot;
+  final CameraAnalysis analysis;
+  final bool prepareText;
+
+  late final TrackViews _kept = TrackViews(
+    () => (_hub ?? CameraHub.current).platform,
+  );
 
   /// What [CameraCrop.window] keeps.
   CameraWindow? cropWindow;
@@ -184,6 +199,7 @@ class CameraSession {
 
     _isDisposed = true;
     _joining?.cancel();
+    _kept.clear();
     _letGo(keepRecording: false);
     unawaited(_events.close());
     _state.dispose();
@@ -233,10 +249,14 @@ class CameraSession {
     _lens = lens;
     _cameraId = cameraId;
     // What another camera sees has nothing to do with what this one saw.
-    final List<int> forgotten = <int>[
-      for (final DetectorRunner runner in _runners)
-        ...?runner.follower?.restart(),
-    ];
+    final List<int> forgotten = <int>[];
+    for (final DetectorRunner runner in _runners) {
+      final ObjectFollower? follower = runner.follower;
+      if (follower == null) continue;
+
+      _kept.forget(follower.memory);
+      forgotten.addAll(follower.restart());
+    }
     _refresh();
     for (final int id in forgotten) {
       _emit(SurfaceLost(id));
@@ -314,6 +334,10 @@ class CameraSession {
         detectors: _requests,
         video: video,
         audio: audio,
+        analysis: analysis,
+        prepareText:
+            prepareText &&
+            _runners.any((DetectorRunner runner) => runner.follower != null),
       ),
     );
   }
@@ -339,7 +363,9 @@ class CameraSession {
           CameraUnavailability.unsupportedPlatform,
           error.message,
         ),
-        CameraFailure.busy || CameraFailure.failed => CameraUnavailable(
+        CameraFailure.busy ||
+        CameraFailure.missingLibrary ||
+        CameraFailure.failed => CameraUnavailable(
           CameraUnavailability.failed,
           error.message,
         ),
@@ -544,7 +570,10 @@ class CameraSession {
     ];
     for (final DetectorRunner removed in before.values) {
       removed.clear().map(SurfaceLost.new).forEach(_emit);
-      removed.follower?.surfaces.clear();
+      if (removed.follower case final ObjectFollower follower) {
+        follower.surfaces.clear();
+        _kept.forget(follower.memory);
+      }
     }
   }
 
@@ -607,6 +636,7 @@ class CameraSession {
           size: event.size,
           quarterTurns: event.quarterTurns,
           mirrored: event.mirrored,
+          analysisSize: event.analysisSize,
         );
         _refresh();
       case NativeResult():
@@ -685,6 +715,10 @@ class CameraSession {
         _heatRule.ran(runner.status.took!);
       }
       _state.keep(_snapshot());
+      // Before the events: who hears of a track may ask for its picture.
+      if (runner.follower case final ObjectFollower follower) {
+        _keepViews(follower, events);
+      }
       events.forEach(_emit);
       if (runner.follower case final ObjectFollower follower) {
         if (!setEquals(pins, follower.surfaces.pins)) _pin(follower);
@@ -774,11 +808,100 @@ class CameraSession {
     });
   }
 
+  /// Moves the pictures of joined tracks, and says which frames to keep of
+  /// what the last one showed.
+  void _keepViews(ObjectFollower follower, List<CameraEvent> events) {
+    _joinViews(events);
+    final ShownFrame? shown = follower.takeShown();
+    if (shown == null) return;
+
+    _kept.see(
+      follow: follower.memory,
+      frame: shown.frame,
+      seen: shown.things,
+      frameSize: shown.size,
+      area: shown.area,
+      at: shown.at,
+    );
+  }
+
+  void _joinViews(List<CameraEvent> events) {
+    for (final CameraEvent event in events) {
+      if (event is TracksJoined) _kept.join(event.kept, event.gone);
+    }
+  }
+
   void _tell(List<CameraEvent> events) {
     if (events.isEmpty) return;
 
+    _joinViews(events);
     _state.keep(_snapshot());
     events.forEach(_emit);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pictures and text of tracks
+  // ---------------------------------------------------------------------------
+
+  /// The [track] cut from the best frame of it, with a margin of 8 %, no side
+  /// longer than [edge] pixels and never enlarged. [quality] is the JPEG
+  /// quality from 1 to 100. Null for a track that no frame is kept of.
+  Future<CameraCutOut?> cutOut(
+    CameraTrack track, {
+    int edge = 448,
+    int quality = 80,
+  }) {
+    _checkAlive();
+
+    return _kept.cutOut(track.id, edge: edge, quality: quality);
+  }
+
+  /// The fewest pictures that show the tracks of [ids], each the smallest area
+  /// of one kept frame around as many of them as possible, with [margin] of its
+  /// size on each side, no side longer than [edge] pixels. With [outlines] each
+  /// thing has an outline and a number plate; [CameraRegion.marks] says which
+  /// number is which either way. An id that no frame is kept of is left out.
+  Future<List<CameraRegion>> regions(
+    List<int> ids, {
+    int edge = 1024,
+    double margin = .25,
+    int quality = 55,
+    bool outlines = true,
+  }) {
+    _checkAlive();
+
+    return _kept.regions(
+      ids,
+      edge: edge,
+      margin: margin,
+      quality: quality,
+      outlines: outlines,
+    );
+  }
+
+  /// The lines on the best views of [track], those that read alike counted
+  /// together. Nothing readable is an empty list, and so is a track that no
+  /// frame is kept of. [words] are expected and [languages] (BCP 47) read for,
+  /// by Vision only; none is the device's own.
+  ///
+  /// One track is read at a time, and a second call for a track that is read
+  /// answers with the first. Throws a [CameraException] with
+  /// [CameraFailure.missingLibrary] on an Android app without
+  /// `magic_camera.text`.
+  Future<List<CameraTextLine>> readText(
+    CameraTrack track, {
+    List<String> words = const <String>[],
+    List<String> languages = const <String>[],
+  }) {
+    _checkAlive();
+
+    return _kept.readText(track.id, words: words, languages: languages);
+  }
+
+  /// Keeps no more pictures of [track], and drops those held of it.
+  void release(CameraTrack track) {
+    _checkAlive();
+    _kept.release(track.id);
   }
 
   /// Follows the flat surface marked in the current picture, and answers its

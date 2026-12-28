@@ -8,12 +8,16 @@ struct CameraSettings {
   let video: Bool
   let audio: Bool
 
+  /// The size of the frames that are analysed, which are the ones that are shown and recorded.
+  let analysis: String
+
   init(_ map: [String: Any]) {
     cameraId = map["cameraId"] as? String
     lens = map["lens"] as! String
     resolution = map["resolution"] as! String
     video = map["video"] as! Bool
     audio = map["audio"] as! Bool
+    analysis = map["analysis"] as! String
   }
 }
 
@@ -136,10 +140,19 @@ final class CaptureCamera {
 
   private func preset(_ settings: CameraSettings) -> AVCaptureSession.Preset {
     var wanted: [AVCaptureSession.Preset] = []
+    // Photos and recordings come from the same frames: a larger analysis raises them with it, and
+    // `max` keeps its own, which a smaller one would lower.
+    if settings.resolution != "max" {
+      switch settings.analysis {
+      case "ultraHd": wanted = [.hd4K3840x2160, .hd1920x1080]
+      case "fullHd": wanted = [.hd1920x1080]
+      default: break
+      }
+    }
     switch settings.resolution {
     case "medium": break
-    case "max": wanted = settings.video ? [.hd4K3840x2160, .hd1920x1080] : [.photo]
-    default: wanted = [.hd1920x1080]
+    case "max": wanted += settings.video ? [.hd4K3840x2160, .hd1920x1080] : [.photo]
+    default: wanted.append(.hd1920x1080)
     }
     wanted.append(.hd1280x720)
     return wanted.first(where: session.canSetSessionPreset) ?? .high

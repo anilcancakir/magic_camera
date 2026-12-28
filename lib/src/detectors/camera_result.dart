@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 
 /// The kinds of code that a `CodeDetector` can look for.
@@ -140,6 +142,86 @@ class CameraTrack {
   String toString() =>
       'CameraTrack($id, ${object.label}, $bounds'
       '${isConfirmed ? '' : ', unconfirmed'}${isInView ? '' : ', out of view'})';
+}
+
+/// One thing of one track, cut from the best frame of it.
+@immutable
+class CameraCutOut {
+  const CameraCutOut({required this.bytes, required this.size});
+
+  /// An upright, unmirrored JPEG.
+  final Uint8List bytes;
+
+  /// In pixels.
+  final Size size;
+}
+
+/// One picture of several things, each with a number beside its outline.
+@immutable
+class CameraRegion {
+  const CameraRegion({
+    required this.bytes,
+    required this.size,
+    required this.marks,
+  });
+
+  /// An upright, unmirrored JPEG.
+  final Uint8List bytes;
+
+  /// In pixels.
+  final Size size;
+
+  final List<CameraMark> marks;
+}
+
+/// Which number of a [CameraRegion] is which track.
+@immutable
+class CameraMark {
+  const CameraMark({
+    required this.number,
+    required this.id,
+    required this.bounds,
+  });
+
+  /// As written on the plate, from 1 on over all regions of one call.
+  final int number;
+
+  /// The [CameraTrack.id].
+  final int id;
+
+  /// Where the thing is in the region's picture, from 0 to 1.
+  final Rect bounds;
+
+  @override
+  String toString() => 'CameraMark($number, track $id, $bounds)';
+}
+
+/// A line of text read on a track, from its best views.
+@immutable
+class CameraTextLine {
+  const CameraTextLine(
+    this.text, {
+    this.bounds = const Rect.fromLTWH(0, 0, 1, 1),
+    this.confidence = 1,
+    this.count = 1,
+  });
+
+  /// As the surest reading of it had it.
+  final String text;
+
+  /// Where it was read, from 0 to 1 in the cut of the view it was read on. That
+  /// is the thing's `CameraCutOut` only where this was its best view.
+  final Rect bounds;
+
+  /// Of the surest reading, from 0 to 1. The scales of two platforms do not
+  /// compare.
+  final double confidence;
+
+  /// How often it was read over the views, case and accents aside.
+  final int count;
+
+  @override
+  String toString() => 'CameraTextLine($text, $confidence, $count)';
 }
 
 /// A flat surface in the picture that `CameraSession.follow` is to find again.

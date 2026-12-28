@@ -26,8 +26,9 @@ const SignalDetector _signals = SignalDetector(
 
 const Duration _take = Duration(minutes: 3);
 
-/// Frames every thing the object detector finds under the id it keeps, and
-/// measures a phone over three minutes.
+/// Frames every thing the object detector finds under the id it keeps. A tap on
+/// a frame shows the thing's cut-out and its text, a button makes one region of
+/// everything in view, and a phone is measured over three minutes.
 class ObjectsScreen extends StatefulWidget {
   const ObjectsScreen({super.key});
 
@@ -38,6 +39,9 @@ class ObjectsScreen extends StatefulWidget {
 class _ObjectsScreenState extends State<ObjectsScreen> {
   final CameraSession _session = CameraSession(
     detect: <CameraDetector>[_objects, _signals],
+    // Cut-outs and text come from these frames.
+    analysis: CameraAnalysis.fullHd,
+    prepareText: true,
   );
   late final StreamSubscription<CameraEvent> _events;
 
@@ -53,6 +57,13 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
   bool _isStarting = false;
   String _result = '';
   int _frames = 0;
+
+  /// The pictures that were last asked for.
+  List<Uint8List> _pictures = const <Uint8List>[];
+
+  /// Milliseconds of every text call and every region so far.
+  final List<double> _textTook = <double>[];
+  final List<double> _regionTook = <double>[];
 
   @override
   void initState() {
@@ -94,6 +105,78 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     }
   }
 
+  /// Every confirmed track, the ones out of view included.
+  List<CameraTrack> get _confirmed => <CameraTrack>[
+    for (final CameraTrack track in _session.state.value.of(_objects).tracks)
+      if (track.isConfirmed) track,
+  ];
+
+  Future<void> _inspect(CameraTrack track) => _ask(() async {
+    final Stopwatch clock = Stopwatch()..start();
+    final CameraCutOut? cutOut = await _session.cutOut(track);
+    final double cutOutTook = _milliseconds(clock);
+    // Leaving the screen disposes the session, which then answers nothing.
+    if (!mounted) return;
+
+    final List<CameraTextLine> lines = await _read(track);
+    if (!mounted) return;
+
+    setState(() {
+      _pictures = <Uint8List>[?cutOut?.bytes];
+      _result = <String>[
+        '${track.id}: cut-out ${cutOutTook.round()} ms, '
+            'text ${_textTook.last.round()} ms',
+        for (final CameraTextLine line in lines) '${line.count}x ${line.text}',
+      ].join('\n');
+    });
+  });
+
+  Future<List<CameraTextLine>> _read(CameraTrack track) async {
+    final Stopwatch clock = Stopwatch()..start();
+    final List<CameraTextLine> lines = await _session.readText(track);
+    _textTook.add(_milliseconds(clock));
+
+    return lines;
+  }
+
+  Future<void> _showRegions() => _ask(() async {
+    final List<CameraRegion> regions = await _regions(<int>[
+      for (final CameraTrack track in _confirmed)
+        if (track.isInView) track.id,
+    ]);
+    if (!mounted) return;
+
+    setState(() {
+      _pictures = <Uint8List>[
+        for (final CameraRegion region in regions) region.bytes,
+      ];
+      _result = regions.isEmpty
+          ? 'Nothing in view to make a region of.'
+          : 'Region ${_regionTook.last.round()} ms';
+    });
+  });
+
+  Future<List<CameraRegion>> _regions(List<int> ids) async {
+    final Stopwatch clock = Stopwatch()..start();
+    final List<CameraRegion> regions = await _session.regions(ids);
+    if (regions.isNotEmpty) _regionTook.add(_milliseconds(clock));
+
+    return regions;
+  }
+
+  /// Runs [question], and shows why the camera could not answer it: an Android
+  /// app without the text library, for one.
+  Future<void> _ask(Future<void> Function() question) async {
+    try {
+      await question();
+    } on CameraException catch (error) {
+      if (mounted) setState(() => _result = '$error');
+    }
+  }
+
+  static double _milliseconds(Stopwatch clock) =>
+      clock.elapsedMicroseconds / 1000;
+
   Future<void> _measure() async {
     // The button still answers while the device is being asked.
     if (_isStarting) return;
@@ -123,14 +206,29 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     if (!mounted) return;
 
     await _session.joinTracks();
+    // The line wants a tenth text call: what taps did not bring is read now.
+    final List<CameraTrack> tracks = _confirmed;
+    await _ask(() async {
+      for (
+        int i = 0;
+        mounted && tracks.isNotEmpty && _textTook.length < 10;
+        i++
+      ) {
+        await _read(tracks[i % tracks.length]);
+      }
+      if (!mounted) return;
+
+      await _regions(<int>[for (final CameraTrack track in tracks) track.id]);
+    });
+    if (!mounted) return;
+
     final String line = jsonEncode(<String, Object?>{
       ...numbers,
       // Since the screen opened, after the last joining.
-      'confirmedIds': _session.state.value
-          .of(_objects)
-          .tracks
-          .where((CameraTrack track) => track.isConfirmed)
-          .length,
+      'confirmedIds': tracks.length,
+      'textFirstMs': _textTook.firstOrNull,
+      'textTenthMs': _textTook.elementAtOrNull(9),
+      'regionMs': _regionTook.lastOrNull,
       'batteryChange': before == null || after == null ? null : after - before,
     });
     debugPrint('MAGIC_CAMERA_MEASURE $line');
@@ -159,6 +257,17 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
                   ),
             ),
           ),
+          if (_pictures.isNotEmpty)
+            SizedBox(
+              height: 160,
+              child: Row(
+                spacing: 8,
+                children: <Widget>[
+                  for (final Uint8List bytes in _pictures)
+                    Expanded(child: Image.memory(bytes)),
+                ],
+              ),
+            ),
           Container(
             color: const Color(0xFFFFFFFF),
             width: double.infinity,
@@ -175,11 +284,13 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
                       label: 'Back',
                       onTap: () => Navigator.of(context).pop(),
                     ),
-                    if (_hasModel ?? false)
+                    if (_hasModel ?? false) ...<Widget>[
+                      _Button(label: 'Region', onTap: _showRegions),
                       _Button(
                         label: 'Measure 3 minutes',
                         onTap: _measurement == null ? _measure : null,
                       ),
+                    ],
                   ],
                 ),
                 if (_result.isNotEmpty) Text(_result),
@@ -191,20 +302,25 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     ),
   );
 
-  static Widget _frame(BuildContext context, CameraTrack track) =>
-      track.isConfirmed
-      ? DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFF22C55E), width: 2),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: ColoredBox(
-              color: const Color(0xFF22C55E),
-              child: Text(
-                ' ${track.id} ',
-                style: const TextStyle(color: Color(0xFF000000), fontSize: 12),
+  Widget _frame(BuildContext context, CameraTrack track) => track.isConfirmed
+      ? GestureDetector(
+          onTap: () => unawaited(_inspect(track)),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFF22C55E), width: 2),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: ColoredBox(
+                color: const Color(0xFF22C55E),
+                child: Text(
+                  ' ${track.id} ',
+                  style: const TextStyle(
+                    color: Color(0xFF000000),
+                    fontSize: 12,
+                  ),
+                ),
               ),
             ),
           ),

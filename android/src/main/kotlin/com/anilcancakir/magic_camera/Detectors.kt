@@ -27,6 +27,8 @@ internal class Detectors(
     private val main: Handler,
     private val report: Report,
     private val senses: Senses,
+    /** The frames are larger than any detector needs, so they are made small without a full bitmap. */
+    private val isFullSize: Boolean,
 ) : ImageAnalysis.Analyzer {
     interface Report {
         /** The first frame of the session is there. */
@@ -54,6 +56,9 @@ internal class Detectors(
     private var hasFrame = false
 
     private var isPaused = false
+
+    /** The last one that took the raw frame, on the analysis thread only. */
+    private var lastFollower: Detector? = null
 
     /** Apart from the analysis thread, which every other detector waits for. */
     private val signals: Executor = singleThread("magic_camera signals")
@@ -95,6 +100,9 @@ internal class Detectors(
         running = emptyList()
         before.forEach { it.close() }
         senses.use(false)
+        // Its frame is several megabytes, which nothing needs until a camera opens again.
+        Pictures.raw.rest()
+        main.postDelayed(Pictures.raw::forget, HOLD_LIMIT_MS)
     }
 
     override fun analyze(image: ImageProxy) {
@@ -104,7 +112,8 @@ internal class Detectors(
                 hasFrame = true
                 main.post(report::firstFrame)
             }
-            running.forEach { it.offer(image, frame) }
+            // Two that follow share the one raw frame, so the other one is asked first.
+            running.sortedBy { it === lastFollower }.forEach { it.offer(image, frame) }
         } finally {
             frame.release()
         }
@@ -133,8 +142,15 @@ internal class Detectors(
             image: ImageProxy,
             frame: Shared,
         ) {
-            if (!gate.enter(SystemClock.elapsedRealtime())) return
+            // Before the pace, which a frame that finds the raw one held must not count for.
+            val isFollowing = spec.follow != null
+            if (isFollowing && !Pictures.raw.take()) return
+            if (!gate.enter(SystemClock.elapsedRealtime())) {
+                if (isFollowing) Pictures.raw.release()
+                return
+            }
 
+            if (isFollowing) lastFollower = this
             frame.hold()
             when (spec.kind) {
                 DetectorKind.FRAMES -> encode(image, frame)
@@ -149,26 +165,31 @@ internal class Detectors(
             image: ImageProxy,
             frame: Shared,
         ) {
-            val upright: Bitmap
+            val follow = spec.follow
+            val turns = image.imageInfo.rotationDegrees / 90
             val taken = image.takenAt()
+            var raw: Nv21? = null
+            var small: Bitmap? = null
+            var isCopied = false
             try {
-                val turns = image.imageInfo.rotationDegrees / 90
-                upright = image.toBitmap().cut(image.crop(), turns, LONGEST_INPUT, isMirrored = false)
+                if (follow != null) raw = image.toNv21(Pictures.raw::bytes)
+                if (raw == null || !isFullSize) {
+                    small = image.toBitmap().cut(image.crop(), turns, LONGEST_INPUT, isMirrored = false)
+                }
+                isCopied = true
             } finally {
                 frame.release()
-            }
-            val follow = spec.follow
-            val onRead: (Reading) -> Unit = { reading ->
-                // On the model's thread, while the next frames are dropped.
-                val linked =
-                    if (follow == null || reading !is Reading.Objects) {
-                        emptyMap()
-                    } else {
-                        link(FrameMemories.of(follow), upright, shared)
-                    }
-                main.post { finish(reading, Box.WHOLE, linked + ("at" to taken)) }
+                if (!isCopied && follow != null) Pictures.raw.release()
             }
             models.execute {
+                val upright = small ?: raw!!.upright(turns, LONGEST_INPUT).toBitmap()
+                val onRead: (Reading) -> Unit = { reading ->
+                    if (follow == null || raw == null) {
+                        main.post { finish(reading, mapOf("at" to taken)) { it.within(shared) } }
+                    } else {
+                        follow(reading, follow, upright, raw, turns, taken)
+                    }
+                }
                 try {
                     Readers.objects.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
                         reader.read(Picture.Photo(upright), done)
@@ -178,6 +199,48 @@ internal class Detectors(
                 } catch (error: RuntimeException) {
                     onRead(Reading.Failed(error))
                 }
+            }
+        }
+
+        /**
+         * Links the frame and holds it for Dart, on the model's thread, while the next frames are
+         * dropped.
+         */
+        private fun follow(
+            reading: Reading,
+            follow: Long,
+            upright: Bitmap,
+            raw: Nv21,
+            turns: Int,
+            taken: Double,
+        ) {
+            if (reading !is Reading.Objects) {
+                Pictures.raw.release()
+                main.post { finish(reading) { it } }
+                return
+            }
+
+            // Once, so that the boxes, the points and the kept picture are of the same place.
+            val area = shared
+            val seen = reading.inPicture { it.within(area) }
+            val (number, linked) = link(FrameMemories.of(follow), upright, area)
+            val sharpness =
+                FloatArray(seen.found.size) {
+                    raw.boxSharpness(seen.found[it].box.relativeTo(area), turns).toFloat()
+                }
+            val isOnItsSide = turns % 2 == 1
+            val full =
+                mapOf(
+                    "fullWidth" to (if (isOnItsSide) raw.height else raw.width) / area.width,
+                    "fullHeight" to (if (isOnItsSide) raw.width else raw.height) / area.height,
+                    "area" to area.toMap(),
+                    "boxSharpness" to sharpness,
+                    "at" to taken,
+                )
+            Pictures.raw.hold(number, Raw(raw, turns, area))
+            main.post {
+                // Dart never hears of a frame of a detector that is gone, so it does not let go of it.
+                if (!finish(seen, linked + full) { it }) Pictures.raw.release(number)
             }
         }
 
@@ -230,7 +293,7 @@ internal class Detectors(
             val onRead = { reading: Reading ->
                 if (isRead.compareAndSet(false, true)) {
                     frame.release()
-                    main.post { finish(reading, crop) }
+                    main.post { finish(reading) { it.relativeTo(crop).within(shared) } }
                 }
             }
             try {
@@ -244,12 +307,16 @@ internal class Detectors(
             }
         }
 
+        /**
+         * Reports [reading] with its places moved into the picture by [placed]. False when nobody
+         * wants it any more.
+         */
         private fun finish(
             reading: Reading,
-            crop: Box,
             beside: Map<String, Any?> = emptyMap(),
-        ) {
-            if (!gate.leave()) return
+            placed: (Box) -> Box,
+        ): Boolean {
+            if (!gate.leave()) return false
 
             if (reading is Reading.Failed) {
                 if (!hasFailed) report.detector(spec.key, "modelFailed")
@@ -260,12 +327,14 @@ internal class Detectors(
                     isDead = true
                     close()
                 }
-                return
+                return true
             }
 
             if (hasFailed) report.detector(spec.key, null)
             hasFailed = false
-            report.result(reading.toMap(spec.key) { it.relativeTo(crop).within(shared) } + beside)
+            report.result(reading.toMap(spec.key, placed) + beside)
+
+            return true
         }
 
         private fun encode(
@@ -308,15 +377,25 @@ private fun ImageProxy.uprightCrop(): Box = crop().turned(imageInfo.rotationDegr
 /** When the camera took it, in ms of its clock. */
 private fun ImageProxy.takenAt(): Double = imageInfo.timestamp / 1e6
 
-/** How the frame in [upright], the [shared] part of the picture, links to earlier ones. */
+/** A copy of what the use cases share of this frame, in the bytes that [into] gives for a size. */
+private fun ImageProxy.toNv21(into: (Int) -> ByteArray): Nv21 {
+    val (luma, u, v) = planes.map { Plane(it.buffer, it.rowStride, it.pixelStride) }
+    val crop = PixelBox(cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
+
+    return Nv21.copyOf(crop, luma, u, v, into)
+}
+
+/**
+ * The number of the frame in [upright], the [shared] part of the picture, and how it links to
+ * earlier ones.
+ */
 private fun link(
     memory: FrameMemory,
     upright: Bitmap,
     shared: Box,
-): Map<String, Any?> {
+): Pair<Long, Map<String, Any?>> {
     val started = SystemClock.elapsedRealtimeNanos()
-    val pixels = IntArray(upright.width * upright.height)
-    upright.getPixels(pixels, 0, upright.width, 0, 0, upright.width, upright.height)
+    val pixels = upright.toPixels().colours
     val grey =
         greyOf(upright.width, upright.height, FEATURE_SIDE) { x, y ->
             val pixel = pixels[y * upright.width + x]
@@ -338,15 +417,16 @@ private fun link(
             mapOf("frame" to link.frame, "points" to points)
         }
 
-    return mapOf(
-        "frame" to linked.frame,
-        "key" to linked.isKey,
-        "dropped" to linked.dropped,
-        "width" to grey.width / shared.width,
-        "height" to grey.height / shared.height,
-        "linked" to (SystemClock.elapsedRealtimeNanos() - started) / 1e6,
-        "links" to links,
-    )
+    return linked.frame to
+        mapOf(
+            "frame" to linked.frame,
+            "key" to linked.isKey,
+            "dropped" to linked.dropped,
+            "width" to grey.width / shared.width,
+            "height" to grey.height / shared.height,
+            "linked" to (SystemClock.elapsedRealtimeNanos() - started) / 1e6,
+            "links" to links,
+        )
 }
 
 /** The part of the frame that is shared, upright and grey, from its brightness plane. */

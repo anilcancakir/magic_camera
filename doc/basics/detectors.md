@@ -11,6 +11,7 @@ A detector is something a session looks for while the picture runs: bar codes, l
 - [The Model File](#the-model-file)
 - [Tracks](#tracks)
 - [Surfaces](#surfaces)
+- [Pictures and Text](#pictures-and-text)
 - [Signals](#signals)
 - [Heat](#heat)
 - [Frames](#frames)
@@ -274,6 +275,52 @@ int markTable(CameraSession session, void Function(List<Offset>? corners) moved)
 - `SurfaceLost(id)` arrives once when it is not found, and it comes back under the same id. It is found only with at least 18 agreeing points inside the mark, a quarter of those there, at a tenth to fifteen times the marked size. A plain surface without texture is never found.
 - A pause, `stop` or `mute` reports it lost too, and it comes back once it is found again.
 - `session.unfollow(id)` stops it. A camera switch reports it lost and forgets it.
+
+<a name="pictures-and-text"></a>
+## Pictures and Text
+
+Of a track, ask for a cut-out, for the text on it, or for one picture that holds several of them, also after they left the view.
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const ObjectDetector things = ObjectDetector(
+  apple: 'assets/things.mlpackage.tar',
+  android: 'assets/things.tflite',
+  labels: <String>['cup', 'plate'],
+  follow: true,
+);
+
+CameraSession filming() =>
+    CameraSession(detect: <CameraDetector>[things], analysis: CameraAnalysis.fullHd, prepareText: true);
+
+Future<void> look(CameraSession session) async {
+  final List<CameraTrack> tracks = session.state.value.of(things).tracks;
+  if (tracks.isEmpty) return;
+
+  final CameraCutOut? cutOut = await session.cutOut(tracks.first);
+  final List<CameraTextLine> lines = await session.readText(tracks.first, words: <String>['Ceylon']);
+  final List<CameraRegion> regions = await session.regions(<int>[for (final CameraTrack track in tracks) track.id]);
+}
+```
+
+The session keeps up to 3 views of every confirmed track: large, sharp and not cut by the edge of the picture. At most 12 whole frames are held, as JPEGs; beyond that the frame that is missed least is cut down to its things. `session.release(track)` drops a track's views and keeps none of it from then on. Another camera, a new detector object and `dispose` drop them all.
+
+| Method | Answers |
+|:-------|:--------|
+| `cutOut(track, {edge: 448, quality: 80})` | `CameraCutOut(bytes, size)`: the thing with a margin of 8 %, from its best view. Null for a track with no view |
+| `readText(track, {words, languages})` | `CameraTextLine(text, bounds, confidence, count)` for each line read on its views, those that read alike (case and accents aside) counted together, the most often first |
+| `regions(ids, {edge: 1024, margin: .25, quality: 55, outlines: true})` | `CameraRegion(bytes, size, marks)`: the fewest pictures that show the tracks, each with an outline and a number beside it. `CameraMark(number, id, bounds)` says which is which |
+| `release(track)` | Nothing: the track's pictures go |
+
+- Pictures are upright, unmirrored JPEGs, cut from the analysed frame, scaled down once to `edge` at most and never enlarged.
+- `regions` leaves out an id that no view is held of. Things that were never in one frame come on separate pictures. `outlines: false` gives the same pictures without marks; `marks` is filled either way.
+- Nothing readable is an empty list. One text is read at a time, after detection and linking, which it never delays; a second call for a track that is being read gets the same answer. On Android the recogniser's first load does make a `CodeDetector` or `LabelDetector` of the same session wait.
+- Text is read with Vision on Apple, where `words` are expected words and `languages` BCP 47 tags (none: the device's). On Android it is ML Kit for Latin script, which takes neither, behind `magic_camera.text=true`; an app without it gets a `CameraException` with `CameraFailure.missingLibrary`.
+- The first text call of a process can take long. `CameraSession(prepareText: true)` makes the recogniser ready in the background when a session with a `follow: true` detector starts.
+- On the web there are no tracks, and so no pictures or text.
+
+`analysis` sets the size of the frames that are analysed, and that pictures are cut from: `standard` (the default), `fullHd` or `ultraHd`. A device that cannot give it beside the preview uses the next smaller one, and `state.value.picture.analysisSize` says which it became. A bigger size costs memory (the one raw frame that is held, and the kept JPEGs), battery and heat, and on Android a slower turn of each frame into the picture the model sees. Detector, signals and links go on working on scaled copies. On Apple the preview, photos and recordings come from the analysed frames, so a bigger size raises theirs too, and `CameraResolution.max` keeps its own size whatever `analysis` says.
 
 <a name="signals"></a>
 ## Signals

@@ -2,6 +2,7 @@
 // command; the argument is the directory of the fixtures.
 
 import CoreImage
+import CoreText
 import Foundation
 import ImageIO
 
@@ -159,7 +160,6 @@ for wrong in ["../red_or_blue.mlmodel", "red_area.tflite", "../other_7386.jpg"] 
     (try? detection.analyser(for: settings("objects", ["asset": wrong]))) == nil,
     "\(wrong) is no detection model")
 }
-try FileManager.default.removeItem(at: cache.appendingPathExtension("objects"))
 
 let rows: [[Float]] = [
   [0, 0, 10, 10, 0.2, 1], [50, 50, 60, 60, 0.9, 2], [20, 20, 30, 30, 0.04, 3],
@@ -276,6 +276,187 @@ for time in 0..<100 where !isSampled {
   isSampled = findings.wait(timeout: .now() + 0.1) == .success
 }
 check(isSampled, "a frame comes out as a small JPEG")
+
+// MARK: - The one raw frame of a detector that follows
+
+let small = frame(redAndBlue(width: 40, height: 20), width: 40, height: 20)
+let raw = RawFrame()
+let hasClaimed = raw.claim()
+check(hasClaimed && !raw.claim(), "only one can have the raw frame")
+let rawCopy = try raw.copy(small)
+check(
+  rawCopy !== small && CVPixelBufferGetWidth(rawCopy) == 40
+    && CVPixelBufferGetHeight(rawCopy) == 20,
+  "it is a copy, so the camera has its own back")
+raw.hold(for: 7, frame: 3)
+check(
+  !raw.claim() && raw.take(for: 7, frame: 2) == nil && raw.take(for: 6, frame: 3) == nil,
+  "it waits for the answer to its own frame")
+check(
+  raw.take(for: 7, frame: 3) === rawCopy && !raw.claim(),
+  "which gets it, and has it until its release")
+raw.release()
+let isFreeAgain = raw.claim()
+check(isFreeAgain, "then it is free for the next frame")
+raw.hold(for: 7, frame: 4)
+raw.clear()
+check(raw.take(for: 7, frame: 4) == nil && raw.claim(), "a reset waits for no answer")
+raw.hold(for: 7, frame: 5)
+Thread.sleep(forTimeInterval: 0.5)
+let isStillHeld = !raw.claim()
+Thread.sleep(forTimeInterval: 1)
+check(
+  isStillHeld && raw.take(for: 7, frame: 5) == nil && raw.claim(),
+  "without an answer it is free after a second")
+
+// MARK: - A detector that follows, and the pictures kept of it
+
+func answered<Value>(_ ask: (@escaping (Result<Value, Error>) -> Void) -> Void) throws -> Value {
+  let done = DispatchSemaphore(value: 0)
+  var answer: Result<Value, Error>?
+  ask {
+    answer = $0
+    done.signal()
+  }
+  done.wait()
+  return try answer!.get()
+}
+
+func keep(
+  _ frame: Int?, as number: Int?, cuts: [KeepOrder.Cut] = [], drop: [Int] = []
+) throws -> Bool {
+  try answered {
+    Pictures.shared.keep(
+      KeepOrder(follow: 1, frame: frame, number: number, cuts: cuts, drop: drop), $0)
+  }
+}
+
+let linked = DispatchSemaphore(value: 0)
+var followed: Followed?
+let follower = RunningDetector(
+  settings("objects", ["asset": "red_area.mlmodel", "follow": 1]), factory: detection,
+  onFinding: { _, finding, _ in
+    followed = objects(finding)?.followed
+    linked.signal()
+  },
+  onIssue: { _, reason in check(reason == nil, "the detector that follows runs") })
+
+var offered = 0
+
+/// Offers a frame until one is analysed, for at most `tries` tenths of a second.
+func follow(_ buffer: CVPixelBuffer, tries: Int) -> Followed? {
+  for _ in 0..<tries {
+    offered += 1
+    follower.offer(buffer, at: Double(offered))
+    if linked.wait(timeout: .now() + 0.1) == .success { return followed }
+  }
+  return nil
+}
+
+let wideRed = redArea(640, 360, CGRect(x: 0, y: 0, width: 0.5, height: 1))
+let seen = follow(wideRed, tries: 200)
+check(
+  seen?.fullWidth == 640 && seen?.fullHeight == 360 && seen?.boxSharpness.count == 1,
+  "a followed frame says its size and how sharp each box is")
+check(follow(wideRed, tries: 3) == nil, "frames are dropped until Dart has answered")
+let isKept = try keep(seen?.frame.frame, as: 1)
+check(isKept, "the frame is kept as a picture")
+let isLate = try !keep(seen?.frame.frame, as: 2)
+check(isLate, "and only once")
+check(follow(wideRed, tries: 20) != nil, "then the next frame is analysed")
+
+/// `area` of a kept picture, 40 by 20 pixels large under 10 dark ones.
+func render(_ number: Int, _ area: PictureArea) throws -> CGImage? {
+  let order = RenderOrder(
+    picture: number, area: area, drawing: Drawing(width: 40, height: 20, pad: 10), quality: 90)
+  let jpeg = try answered { Pictures.shared.render(order, $0) }
+  return try jpeg.map(CGImage.stored)
+}
+
+let whole = try render(1, .whole)
+check(
+  whole.map { $0.width == 40 && $0.height == 30 && isRed($0, 0.2, 0.7) && !isRed($0, 0.8, 0.7) }
+    == true, "a kept picture is drawn")
+let rightPart = PictureArea(left: 0.25, top: 0, right: 0.75, bottom: 0.5)
+let isCut = try keep(
+  nil, as: nil, cuts: [.init(from: 1, number: 3, area: rightPart, maxSide: 100)], drop: [1])
+let gone = try render(1, .whole)
+let cutOut = try render(3, PictureArea(left: 0.25, top: 0, right: 0.5, bottom: 0.5))
+let besideIt = try render(3, PictureArea(left: 0.55, top: 0, right: 0.75, bottom: 0.5))
+check(
+  isCut && gone == nil && cutOut.map { isRed($0, 0.5, 0.7) } == true
+    && besideIt.map { isRed($0, 0.5, 0.7) } == false,
+  "a cut stays when its picture goes, and keeps its place")
+
+// MARK: - Text
+
+check(
+  TextReading.matching(
+    ["tr-CY", "en", "zh-Hans-CN", "zh-TW", "xx"], among: ["en-US", "zh-Hans", "zh-Hant", "tr-TR"])
+    == ["tr-TR", "en-US", "zh-Hans"],
+  "a language is read as the nearest that is supported")
+
+/// Black letters of 60 points in the upper half of a white page.
+func page(_ text: String) -> CGImage {
+  let context = CGContext(
+    data: nil, width: 800, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+  context.fill(CGRect(x: 0, y: 0, width: 800, height: 400))
+  context.scaleBy(x: 5, y: 5)
+  context.textPosition = CGPoint(x: 12, y: 55)
+  CTLineDraw(
+    CTLineCreateWithAttributedString(NSAttributedString(string: text) as CFAttributedString),
+    context)
+  return context.makeImage()!
+}
+
+for squeeze in [1, 0.8] {
+  let lines = try TextReading.lines(
+    in: page("MAGIC 2026"), words: [], languages: ["en"], squeeze: squeeze)
+  check(
+    lines.count == 1 && lines[0].text == "MAGIC 2026" && lines[0].bounds.maxY < 0.5
+      && abs(lines[0].bounds.minX - 0.08) < 0.03,
+    "a line is read, squeezed to \(squeeze)", "\(lines)")
+}
+let nothing: [TextLine]? = try answered {
+  Pictures.shared.readText(picture: 1, area: .whole, words: [], languages: [], $0)
+}
+check(nothing == nil, "a picture that is not held has no text")
+let empty = try answered {
+  Pictures.shared.readText(picture: 3, area: .whole, words: [], languages: [], $0)
+}
+check(empty?.isEmpty == true, "a picture without text has no lines", "\(String(describing: empty))")
+
+// Drawn large, so that the last one is far from done when the answer to `keep` comes.
+let large = RenderOrder(
+  picture: 3, area: .whole, drawing: Drawing(width: 2000, height: 2000), quality: 90)
+let drawnLock = NSLock()
+var drawn = 0
+let allDrawn = DispatchGroup()
+for _ in 0..<10 {
+  allDrawn.enter()
+  Pictures.shared.render(large) { _ in
+    drawnLock.lock()
+    drawn += 1
+    drawnLock.unlock()
+    allDrawn.leave()
+  }
+}
+_ = try keep(
+  nil, as: nil, cuts: [.init(from: 3, number: 4, area: rightPart, maxSide: 100)], drop: [3])
+drawnLock.lock()
+let drawnBefore = drawn
+drawnLock.unlock()
+check(drawnBefore < 10, "a frame is answered for without waiting for pictures that are drawn")
+allDrawn.wait()
+let dropped = try render(3, .whole)
+check(dropped == nil, "and what it dropped is gone after that")
+let beforeReset = try render(4, rightPart)
+Pictures.shared.clear()
+let cleared = try render(4, rightPart)
+check(beforeReset != nil && cleared == nil, "a reset drops the pictures")
+try FileManager.default.removeItem(at: cache.appendingPathExtension("objects"))
 
 // MARK: - Stills
 

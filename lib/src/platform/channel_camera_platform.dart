@@ -106,6 +106,8 @@ class ChannelCameraPlatform implements CameraPlatform {
         'detectors': _detectorMaps(request.detectors),
         'video': request.video,
         'audio': request.audio,
+        'analysis': request.analysis.name,
+        'prepareText': request.prepareText,
       },
     ))!;
     final Map<Object?, Object?> abilities =
@@ -118,6 +120,7 @@ class ChannelCameraPlatform implements CameraPlatform {
       mirrored: picture['mirrored']! as bool,
       cameraId: picture['cameraId']! as String,
       lens: CameraLens.values.byName(picture['lens']! as String),
+      analysisSize: _analysisSize(picture),
       abilities: CameraAbilities(
         torch: abilities['torch']! as bool,
         flash: abilities['flash']! as bool,
@@ -148,6 +151,79 @@ class ChannelCameraPlatform implements CameraPlatform {
     'pin',
     <String, Object?>{'id': id, 'follow': follow, 'frames': frames},
   );
+
+  @override
+  Future<bool> keep(KeepRequest request) async =>
+      (await _call<bool>('keep', <String, Object?>{
+        'follow': request.follow,
+        'frame': request.frame,
+        'as': request.keep,
+        'crops': <Object?>[
+          for (final PictureCut cut in request.crops)
+            <String, Object?>{
+              'from': cut.from,
+              'as': cut.as,
+              'area': _rectMap(cut.area),
+              'maxSide': cut.maxSide,
+            },
+        ],
+        'drop': request.drop,
+      })) ??
+      false;
+
+  @override
+  Future<Uint8List?> render(RenderRequest request) =>
+      _call<Uint8List>('render', <String, Object?>{
+        'picture': request.picture,
+        'area': _rectMap(request.area),
+        'width': request.width,
+        'height': request.height,
+        'pad': request.pad,
+        'quality': request.quality,
+        'line': request.line,
+        'outlines': Int32List.fromList(<int>[
+          for (final (:left, :top, :right, :bottom)
+              in request.outlines) ...<int>[left, top, right, bottom],
+        ]),
+        'plates': Int32List.fromList(<int>[
+          for (final (:x, :y, :dot, :number) in request.plates) ...<int>[
+            x,
+            y,
+            dot,
+            number,
+          ],
+        ]),
+      });
+
+  @override
+  Future<List<CameraTextLine>?> readText(TextRequest request) async {
+    final List<Object?>? lines = await _call<List<Object?>>(
+      'readText',
+      <String, Object?>{
+        'picture': request.picture,
+        'area': _rectMap(request.area),
+        'words': request.words,
+        'languages': request.languages,
+      },
+    );
+    if (lines == null) return null;
+
+    return <CameraTextLine>[
+      for (final Map<Object?, Object?> line in _maps(lines))
+        CameraTextLine(
+          line['text']! as String,
+          bounds: _rect(line),
+          confidence: _double(line['confidence']),
+        ),
+    ];
+  }
+
+  static Map<String, Object?> _rectMap(Rect rect) => <String, Object?>{
+    'left': rect.left,
+    'top': rect.top,
+    'width': rect.width,
+    'height': rect.height,
+  };
 
   @override
   Future<void> set(
@@ -259,6 +335,7 @@ class ChannelCameraPlatform implements CameraPlatform {
         size: _size(report),
         quarterTurns: report['quarterTurns']! as int,
         mirrored: report['mirrored']! as bool,
+        analysisSize: _analysisSize(report),
       ),
       'result' => NativeResult(id, _reading(report)),
       'frame' => NativeFrame(
@@ -336,12 +413,30 @@ class ChannelCameraPlatform implements CameraPlatform {
     isKey: report['key']! as bool,
     dropped: report['dropped'] as int?,
     size: _size(report),
+    fullSize: switch (report['fullWidth'] as num?) {
+      null => null,
+      final num width => Size(width.toDouble(), _double(report['fullHeight'])),
+    },
+    sharpness: report['boxSharpness'] as Float32List?,
+    area: switch (report['area']) {
+      final Map<Object?, Object?> area => _rect(area),
+      _ => const Rect.fromLTWH(0, 0, 1, 1),
+    },
     took: _milliseconds(report['linked']! as num),
     links: <int, Float32List>{
       for (final Map<Object?, Object?> link in _maps(report['links']))
         link['frame']! as int: link['points']! as Float32List,
     },
   );
+
+  static Size? _analysisSize(Map<Object?, Object?> report) =>
+      switch (report['analysisWidth'] as num?) {
+        null => null,
+        final num width => Size(
+          width.toDouble(),
+          _double(report['analysisHeight']),
+        ),
+      };
 
   static Duration _milliseconds(num ms) =>
       Duration(microseconds: (ms * 1000).round());

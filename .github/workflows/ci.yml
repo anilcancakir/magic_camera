@@ -70,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the Apple half's geometry, signals, detectors, links and movies
+      - name: Test the Apple half's geometry, signals, pictures, detectors, links and movies
         if: matrix.platform == 'macos'
         env:
           SOURCES: darwin/magic_camera/Sources/magic_camera
@@ -79,7 +79,9 @@ jobs:
           "$RUNNER_TEMP/geometry"
           swiftc -swift-version 5 "$SOURCES/Signals.swift" test/darwin/Checks.swift test/darwin/signals/main.swift -o "$RUNNER_TEMP/signals"
           "$RUNNER_TEMP/signals" test/fixtures
-          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" "$SOURCES/ObjectMath.swift" "$SOURCES/ObjectAnalyser.swift" "$SOURCES/Signals.swift" "$SOURCES/SignalAnalyser.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" "$SOURCES/Tar.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
+          swiftc -swift-version 5 "$SOURCES/Composer.swift" test/darwin/Checks.swift test/darwin/pictures/main.swift -o "$RUNNER_TEMP/pictures"
+          "$RUNNER_TEMP/pictures" test/fixtures
+          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" "$SOURCES/ObjectMath.swift" "$SOURCES/ObjectAnalyser.swift" "$SOURCES/Signals.swift" "$SOURCES/SignalAnalyser.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" "$SOURCES/Tar.swift" "$SOURCES/Composer.swift" "$SOURCES/RawFrame.swift" "$SOURCES/Pictures.swift" "$SOURCES/TextReading.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
           "$RUNNER_TEMP/detectors" test/fixtures
           swiftc -O -swift-version 5 "$SOURCES/Signals.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" test/darwin/Checks.swift test/darwin/links/main.swift -o "$RUNNER_TEMP/links"
           "$RUNNER_TEMP/links" test/fixtures
@@ -97,12 +99,16 @@ jobs:
         env:
           SOURCES: darwin/magic_camera/Sources/magic_camera
         run: |
-          swiftc -O -swift-version 5 "$SOURCES/Signals.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" tool/replay/main.swift -o "$RUNNER_TEMP/links"
+          swiftc -O -wmo -swift-version 5 "$SOURCES/Signals.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" tool/replay/main.swift -o "$RUNNER_TEMP/links"
           swiftc -swift-version 5 tool/replay/fixture/main.swift -o "$RUNNER_TEMP/fixture"
           "$RUNNER_TEMP/fixture" test/fixtures/links/wall.pgm "$RUNNER_TEMP"
           "$RUNNER_TEMP/links" "$RUNNER_TEMP/movie.mp4" "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/links.json"
           flutter pub get
-          dart tool/replay/replay.dart "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/links.json" "$RUNNER_TEMP/ids.json"
+          dart tool/replay/replay.dart "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/links.json" "$RUNNER_TEMP/ids.json" "$RUNNER_TEMP/plan.json"
+          swiftc -O -wmo -swift-version 5 "$SOURCES/Composer.swift" "$SOURCES/Geometry.swift" "$SOURCES/Picture.swift" "$SOURCES/RawFrame.swift" "$SOURCES/Pictures.swift" "$SOURCES/TextReading.swift" tool/replay/pictures/main.swift -o "$RUNNER_TEMP/draw"
+          mkdir -p "$RUNNER_TEMP/drawn"
+          "$RUNNER_TEMP/draw" "$RUNNER_TEMP/movie.mp4" "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/drawn"
+          test -s "$RUNNER_TEMP/drawn/region_0.jpg"
           python3 -c '
           import json, sys
           frames = json.load(open(sys.argv[1]))["frames"]
@@ -136,7 +142,7 @@ jobs:
           cp android/gradle.properties "$RUNNER_TEMP/gradle.properties"
           for switch in false true; do
             cp "$RUNNER_TEMP/gradle.properties" android/gradle.properties
-            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" objects "$switch" >> android/gradle.properties
+            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" objects "$switch" text "$switch" >> android/gradle.properties
             flutter build apk --release
           done
 

@@ -97,13 +97,14 @@ internal object Linking {
         if (min(a.count, b.count) < LEAST_FEATURES) return FloatArray(0)
 
         val found = matches(a, b)
-        var left = found.indices.toList()
+        var left = IntArray(found.size) { it }
         val isKept = BooleanArray(found.size)
         val random = SeededRandom(1)
         // One scale for both axes, so that a distance stays one.
         val unit = max(width, height) / 2
         val points =
-            found.map { match ->
+            Array(found.size) { i ->
+                val match = found[i]
                 Point(
                     (a.x[match.from] * width - width / 2) / unit,
                     (a.y[match.from] * height - height / 2) / unit,
@@ -114,11 +115,14 @@ internal object Linking {
 
         for (surface in 0 until SURFACES) {
             if (left.size < LEAST_LEFT) break
-            val agreeing = Homography.agreeing(points, left, REACH / unit, MOST_TRIES, random) ?: break
+            // A surface with fewer points than these is not taken, so it is not looked for long.
+            val least = max(LEAST_AGREEING, ceil(LEAST_SHARE * left.size).toInt())
+            val agreeing =
+                Homography.agreeing(points, left, REACH / unit, least, MOST_TRIES, random) ?: break
             if (agreeing.size < LEAST_AGREEING || agreeing.size < LEAST_SHARE * left.size) break
 
             agreeing.forEach { isKept[it] = true }
-            left = left.filter { !isKept[it] }
+            left = left.filter { !isKept[it] }.toIntArray()
         }
 
         val kept = found.indices.filter { isKept[it] }
@@ -139,105 +143,174 @@ internal object Linking {
 
 /** A flat surface seen from two places: u = (a x + b y + c) / (g x + h y + 1) and alike for v. */
 internal object Homography {
-    /** The points that agree with the best surface found by RANSAC, null without one. */
+    /**
+     * A surface that holds the wanted points is drawn in far fewer tries than this, but four noisy
+     * ones do not always give it, so no search ends before.
+     */
+    private const val FEWEST_TRIES = 100
+
+    /**
+     * The points that agree with the best surface found by RANSAC, null without one. It gives up
+     * once a surface with [least] points would have been drawn.
+     */
     fun agreeing(
-        points: List<Point>,
-        among: List<Int>,
+        points: Array<Point>,
+        among: IntArray,
         reach: Double,
+        least: Int,
         tries: Int,
         random: SeededRandom,
-    ): List<Int>? {
+    ): IntArray? {
         if (among.size < 4) return null
 
-        var best: List<Int> = emptyList()
-        var needed = tries
+        // Kept over the tries, so that one costs no memory: 8 rows of 9, and the surface.
+        val system = DoubleArray(72)
+        val surface = DoubleArray(8)
+        val sample = IntArray(4)
+        var best = IntArray(0)
+        val share = min(1.0, least.toDouble() / among.size)
+        val longest = if (share < 1) max(min(tries, FEWEST_TRIES), enough(share, tries)) else tries
+        var needed = longest
         var attempt = 0
         while (attempt < needed) {
             attempt++
-            val sample = ArrayList<Int>(4)
-            while (sample.size < 4) {
+            var drawn = 0
+            while (drawn < 4) {
                 val one = among[random.next(among.size)]
-                if (one !in sample) sample.add(one)
+                var isDrawn = false
+                for (i in 0 until drawn) isDrawn = isDrawn || sample[i] == one
+                if (!isDrawn) sample[drawn++] = one
             }
-            val surface = solve(points, sample) ?: continue
+            if (!solve(points, sample, system, surface)) continue
+            if (!holds(surface, points, among, reach, best.size)) continue
 
-            val fitting = within(surface, points, among, reach)
-            if (fitting.size <= best.size) continue
-
-            best = fitting
-            // Enough tries to have drawn four good points with 99.5 %.
-            val share = best.size.toDouble() / among.size
-            if (share >= 1) break
-            val all = ln(1 - share * share * share * share)
-            if (all < 0) needed = min(tries, ceil(ln(0.005) / all).toInt())
+            best = within(surface, points, among, reach)
+            val found = best.size.toDouble() / among.size
+            if (found >= 1) break
+            needed = min(longest, enough(found, tries))
         }
 
         // Once more from everything that agreed.
-        if (best.size < 4) return null
-        val surface = solve(points, best) ?: return null
+        if (best.size < 4 || !solve(points, best, system, surface)) return null
         val refitted = within(surface, points, among, reach)
 
         return if (refitted.size >= best.size) refitted else best
     }
 
-    private fun within(
+    /** Tries enough to have drawn four points of [share] of all with 99.5 %. */
+    private fun enough(
+        share: Double,
+        tries: Int,
+    ): Int {
+        val all = ln(1 - share * share * share * share)
+
+        return if (all < 0) min(tries.toDouble(), ceil(ln(0.005) / all)).toInt() else tries
+    }
+
+    private fun fits(
         h: DoubleArray,
-        points: List<Point>,
-        among: List<Int>,
+        p: Point,
         reach: Double,
-    ): List<Int> =
-        among.filter { i ->
-            val p = points[i]
-            val w = h[6] * p.x + h[7] * p.y + 1
-            if (w <= 1e-6) {
-                false
-            } else {
-                val du = (h[0] * p.x + h[1] * p.y + h[2]) / w - p.u
-                val dv = (h[3] * p.x + h[4] * p.y + h[5]) / w - p.v
-                du * du + dv * dv <= reach * reach
-            }
+    ): Boolean {
+        val w = h[6] * p.x + h[7] * p.y + 1
+        if (w <= 1e-6) return false
+        val du = (h[0] * p.x + h[1] * p.y + h[2]) / w - p.u
+        val dv = (h[3] * p.x + h[4] * p.y + h[5]) / w - p.v
+
+        return du * du + dv * dv <= reach * reach
+    }
+
+    /** Whether more than [count] points agree, which ends as soon as they can not. */
+    private fun holds(
+        h: DoubleArray,
+        points: Array<Point>,
+        among: IntArray,
+        reach: Double,
+        count: Int,
+    ): Boolean {
+        var misses = among.size - count
+        for (i in among) {
+            if (!fits(h, points[i], reach) && --misses <= 0) return false
         }
 
-    /** Least squares over the normal equations of the taken points, exact for four. */
-    private fun solve(
-        points: List<Point>,
-        taken: List<Int>,
-    ): DoubleArray? {
-        val system = Array(8) { DoubleArray(9) }
+        return misses > 0
+    }
 
-        fun add(
-            row: DoubleArray,
-            value: Double,
-        ) {
+    private fun within(
+        h: DoubleArray,
+        points: Array<Point>,
+        among: IntArray,
+        reach: Double,
+    ): IntArray {
+        val kept = IntArray(among.size)
+        var count = 0
+        for (i in among) {
+            if (fits(h, points[i], reach)) kept[count++] = i
+        }
+
+        return kept.copyOf(count)
+    }
+
+    /**
+     * Least squares over the normal equations of the taken points, exact for four, into [surface].
+     * False for none.
+     */
+    private fun solve(
+        points: Array<Point>,
+        taken: IntArray,
+        system: DoubleArray,
+        surface: DoubleArray,
+    ): Boolean {
+        system.fill(0.0)
+        val row = DoubleArray(8)
+
+        fun add(value: Double) {
             for (i in 0 until 8) {
                 if (row[i] == 0.0) continue
-                for (j in 0 until 8) system[i][j] += row[i] * row[j]
-                system[i][8] += row[i] * value
+                for (j in 0 until 8) system[9 * i + j] += row[i] * row[j]
+                system[9 * i + 8] += row[i] * value
             }
         }
         for (i in taken) {
             val p = points[i]
-            add(doubleArrayOf(p.x, p.y, 1.0, 0.0, 0.0, 0.0, -p.u * p.x, -p.u * p.y), p.u)
-            add(doubleArrayOf(0.0, 0.0, 0.0, p.x, p.y, 1.0, -p.v * p.x, -p.v * p.y), p.v)
+            row.fill(0.0)
+            row[0] = p.x
+            row[1] = p.y
+            row[2] = 1.0
+            row[6] = -p.u * p.x
+            row[7] = -p.u * p.y
+            add(p.u)
+            row.fill(0.0)
+            row[3] = p.x
+            row[4] = p.y
+            row[5] = 1.0
+            row[6] = -p.v * p.x
+            row[7] = -p.v * p.y
+            add(p.v)
         }
 
         for (column in 0 until 8) {
             var pivot = column
-            for (row in column + 1 until 8) {
-                if (abs(system[row][column]) > abs(system[pivot][column])) pivot = row
+            for (other in column + 1 until 8) {
+                if (abs(system[9 * other + column]) > abs(system[9 * pivot + column])) pivot = other
             }
             // Points on a line hold no surface.
-            if (abs(system[pivot][column]) < 1e-9) return null
-            val swapped = system[column]
-            system[column] = system[pivot]
-            system[pivot] = swapped
-            for (row in 0 until 8) {
-                if (row == column) continue
-                val factor = system[row][column] / system[column][column]
-                for (j in column until 9) system[row][j] -= factor * system[column][j]
+            if (abs(system[9 * pivot + column]) < 1e-9) return false
+            if (pivot != column) {
+                for (j in 0 until 9) {
+                    val swapped = system[9 * column + j]
+                    system[9 * column + j] = system[9 * pivot + j]
+                    system[9 * pivot + j] = swapped
+                }
+            }
+            for (other in 0 until 8) {
+                if (other == column) continue
+                val factor = system[9 * other + column] / system[9 * column + column]
+                for (j in column until 9) system[9 * other + j] -= factor * system[9 * column + j]
             }
         }
+        for (i in 0 until 8) surface[i] = system[9 * i + 8] / system[9 * i + i]
 
-        return DoubleArray(8) { system[it][8] / system[it][it] }
+        return true
     }
 }

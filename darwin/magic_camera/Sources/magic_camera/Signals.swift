@@ -20,23 +20,38 @@ struct Grey {
     let scale = long > side ? Double(side) / Double(long) : 1
     let outWidth = max(1, Int((Double(width) * scale).rounded()))
     let outHeight = max(1, Int((Double(height) * scale).rounded()))
-    var pixels = [Int](repeating: 0, count: outWidth * outHeight)
-    for y in 0..<outHeight {
-      let top = y * height / outHeight
-      let rows = max(1, (y + 1) * height / outHeight - top)
-      let down = min(rows, mostSamples)
-      for x in 0..<outWidth {
-        let left = x * width / outWidth
-        let columns = max(1, (x + 1) * width / outWidth - left)
-        let across = min(columns, mostSamples)
-        var sum = 0
-        for i in 0..<down {
-          for j in 0..<across {
-            sum += luma(
-              left + (2 * j + 1) * columns / (2 * across), top + (2 * i + 1) * rows / (2 * down))
+    // The same columns in every row, so their places are found once.
+    let taken = (0..<outWidth).map { x -> (first: Int, across: Int, columns: Int) in
+      let left = x * width / outWidth
+      let columns = max(1, (x + 1) * width / outWidth - left)
+      return (left, min(columns, mostSamples), columns)
+    }
+    var places: [Int] = []
+    places.reserveCapacity(outWidth * mostSamples)
+    for one in taken {
+      for j in 0..<mostSamples {
+        places.append(one.first + (2 * min(j, one.across - 1) + 1) * one.columns / (2 * one.across))
+      }
+    }
+    let pixels = taken.withUnsafeBufferPointer { taken in
+      places.withUnsafeBufferPointer { places in
+        [Int](unsafeUninitializedCapacity: outWidth * outHeight) { pixels, made in
+          for y in 0..<outHeight {
+            let top = y * height / outHeight
+            let rows = max(1, (y + 1) * height / outHeight - top)
+            let down = min(rows, mostSamples)
+            for x in 0..<outWidth {
+              let across = taken[x].across
+              var sum = 0
+              for i in 0..<down {
+                let row = top + (2 * i + 1) * rows / (2 * down)
+                for j in 0..<across { sum &+= luma(places[x * mostSamples + j], row) }
+              }
+              pixels[y * outWidth + x] = (sum + across * down / 2) / (across * down)
+            }
           }
+          made = outWidth * outHeight
         }
-        pixels[y * outWidth + x] = (sum + across * down / 2) / (across * down)
       }
     }
     return Grey(width: outWidth, height: outHeight, pixels: pixels)
@@ -98,6 +113,31 @@ struct Grey {
       levels.append(levels[levels.count - 1].halved)
     }
     return levels
+  }
+}
+
+/// The long side of the grey copy that the sharpness of one box is read from.
+private let boxSide = 160
+
+/// The sharpness of each of `boxes` (left, top, width and height of each, from 0 to 1) in a picture
+/// of `width` by `height`, from the pixels of the box alone: every one it touches.
+func boxSharpness(
+  _ boxes: [Float], width: Int, height: Int, luma: (Int, Int) -> Int
+) -> [Float] {
+  func span(_ start: Float, _ length: Float, of pixels: Int) -> (first: Int, count: Int) {
+    let from = Double(start) * Double(pixels)
+    let to = from + Double(length) * Double(pixels)
+    let first = min(max(Int((from + 1e-6).rounded(.down)), 0), pixels - 1)
+    return (first, min(max(Int((to - 1e-6).rounded(.up)), first + 1), pixels) - first)
+  }
+
+  return stride(from: 0, to: boxes.count, by: 4).map { at in
+    let across = span(boxes[at], boxes[at + 2], of: width)
+    let down = span(boxes[at + 1], boxes[at + 3], of: height)
+    let grey = Grey.of(width: across.count, height: down.count, side: boxSide) { x, y in
+      luma(across.first + x, down.first + y)
+    }
+    return Float(grey.sharpness)
   }
 }
 

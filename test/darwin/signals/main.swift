@@ -52,6 +52,21 @@ check(
   halves.width == 160 && halves.height == 120 && halves[79, 0] == 0 && halves[80, 119] == 200,
   "a picture becomes grey at the wanted side")
 
+// The sharp picture on the left, the blurred one on the right.
+let sharp = picture("sharp")
+let blurred = picture("blurred")
+let boxes = boxSharpness(
+  [0, 0, 0.5, 1, 0.5, 0, 0.5, 1, 0.9, 0.9, 0.3, 0.3], width: 320, height: 120
+) { x, y in x < 160 ? sharp[x, y] : blurred[x - 160, y] }
+check(
+  boxes.count == 3 && near(Double(boxes[0]), sharp.sharpness, 1e-6)
+    && near(Double(boxes[1]), blurred.sharpness, 1e-6),
+  "each box is as sharp as it is alone", "\(boxes)")
+let wide = boxSharpness([0, 0, 1, 1], width: 640, height: 480) { x, y in sharp[x / 4, y / 4] }
+check(
+  near(Double(wide[0]), sharp.sharpness, 1e-6), "a large one is read from a copy of 160 pixels",
+  "\(wide)")
+
 func gravity(_ x: Double, _ y: Double, _ z: Double, _ turns: Int, front: Bool = false) -> [Double] {
   pictureGravity(x: x, y: y, z: z, quarterTurns: turns, isFront: front) ?? []
 }

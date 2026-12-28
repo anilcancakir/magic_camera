@@ -79,4 +79,19 @@ gate.leave()
 check(!gate.enter(at: 1.05), "nor one before the interval is over")
 check(gate.enter(at: 1.1), "the next one after the interval does")
 
+// Three detectors that need the same thing, of which each frame has one.
+var waiting = ["a", "b", "c"]
+let served = (0..<6).map { _ -> String in
+  var taken: String?
+  waiting.takeTurns { one in
+    guard taken == nil else { return false }
+    taken = one
+    return true
+  }
+  return taken!
+}
+check(served == ["a", "b", "c", "a", "b", "c"], "each has its turn", "\(served)")
+waiting.takeTurns { _ in false }
+check(waiting == ["a", "b", "c"], "who got nothing keeps its place", "\(waiting)")
+
 endOfChecks()

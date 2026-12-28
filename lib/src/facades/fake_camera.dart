@@ -64,6 +64,26 @@ class FakeCamera {
   /// What a recording answers from now on, null for one that is not playable.
   set video(MagicFile? video) => _platform.video = video;
 
+  /// What `CameraSession.cutOut` answers for the track [id], and a region that
+  /// shows it first. A tiny JPEG where none was given.
+  void setTrackPicture(int id, Uint8List bytes) =>
+      _platform.trackPictures[id] = bytes;
+
+  /// What `CameraSession.readText` reads on the track [id], nothing at first.
+  void setText(int id, List<CameraTextLine> lines) =>
+      _platform.trackText[id] = lines;
+
+  /// How long every picture and every reading takes from now on.
+  set viewDelay(Duration delay) => _platform.viewDelay = delay;
+
+  /// Makes every picture and reading of a track fail from now on, null for
+  /// none.
+  set viewFailure(CameraFailure? failure) => _platform.viewFailure = failure;
+
+  /// How many whole frames are held for the pictures of tracks, at most 12.
+  int get framesKept =>
+      _platform.kept.values.where((isFrame) => isFrame).length;
+
   /// What `Camera.read` finds in every photo. [issue] keeps every detector from
   /// looking.
   void setStored({
@@ -280,6 +300,15 @@ class _FakePlatform implements CameraPlatform {
 
   /// The camera's clock, which [FakeCamera.seeSignals] moves.
   Duration clock = Duration.zero;
+
+  final Map<int, Uint8List> trackPictures = <int, Uint8List>{};
+  final Map<int, List<CameraTextLine>> trackText =
+      <int, List<CameraTextLine>>{};
+  Duration viewDelay = Duration.zero;
+  CameraFailure? viewFailure;
+
+  /// The kept pictures by number, and whether each is a whole frame.
+  final Map<int, bool> kept = <int, bool>{};
 
   final Map<int, CameraTrack> _tracks = <int, CameraTrack>{};
   Set<int> _follows = const <int>{};
@@ -573,6 +602,41 @@ class _FakePlatform implements CameraPlatform {
 
   @override
   Future<void> pin(int id, int follow, List<int> frames) async {}
+
+  @override
+  Future<bool> keep(KeepRequest request) async {
+    for (final PictureCut cut in request.crops) {
+      kept[cut.as] = false;
+    }
+    request.drop.forEach(kept.remove);
+    if (request.keep case final int picture) kept[picture] = true;
+
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> render(RenderRequest request) async {
+    await _view();
+    if (!kept.containsKey(request.picture)) return null;
+
+    return trackPictures[request.track] ??
+        Uint8List.fromList(const <int>[0xFF, 0xD8, 0xFF, 0xD9]);
+  }
+
+  @override
+  Future<List<CameraTextLine>?> readText(TextRequest request) async {
+    await _view();
+    if (!kept.containsKey(request.picture)) return null;
+
+    return trackText[request.track] ?? const <CameraTextLine>[];
+  }
+
+  /// Takes the time of a picture, and fails as the test says.
+  Future<void> _view() async {
+    if (viewDelay > Duration.zero) await Future<void>.delayed(viewDelay);
+    final CameraFailure? failure = viewFailure;
+    if (failure != null) throw CameraException(failure);
+  }
 
   @override
   Future<void> set(

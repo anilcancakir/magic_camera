@@ -79,6 +79,25 @@ internal enum class Resolution(
     ),
 }
 
+/** How large the analysed frames are to be, the smallest first. */
+internal enum class Analysis(
+    private val size: Size?,
+) {
+    /** What the [Resolution] says. */
+    STANDARD(null),
+    FULLHD(Size(1440, 1080)),
+    ULTRAHD(Size(2880, 2160)),
+    ;
+
+    /** This size and every smaller one, for a camera that does not give the larger ones beside the preview. */
+    fun sizes(standard: Size): List<Size> =
+        entries
+            .filter { it <= this }
+            .reversed()
+            .map { it.size ?: standard }
+            .distinct()
+}
+
 private fun closestTo(size: Size): ResolutionStrategy =
     ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
 
@@ -90,6 +109,7 @@ internal class OpenRequest(
     val resolution: Resolution,
     val detectors: List<DetectorSpec>,
     val hasVideo: Boolean,
+    val analysis: Analysis,
 )
 
 /**
@@ -141,7 +161,8 @@ internal class CameraSession(
 
     private val heat = HeatWatch(context, handler) { if (!isEnding) send("heat", it) }
 
-    private val detectors = Detectors(context, handler, DetectorReport(), senses)
+    private val detectors =
+        Detectors(context, handler, DetectorReport(), senses, isFullSize = request.analysis != Analysis.STANDARD)
 
     private var specs = request.detectors
 
@@ -263,10 +284,9 @@ internal class CameraSession(
         texture.display = displayRotation()
         texture.isFront = info.lens == "front"
         makeUseCases(info)
-        planUseCases(info)
 
         try {
-            bindOnly(idleSet, info)
+            bindLargest(info)
         } catch (error: IllegalArgumentException) {
             return failOpening("failed", "The camera refused the use cases: ${error.message}")
         } catch (error: IllegalStateException) {
@@ -294,16 +314,6 @@ internal class CameraSession(
         preview.setSurfaceProvider(main, texture)
         lensAngle = angleOf(info)
 
-        frames =
-            ImageAnalysis
-                .Builder()
-                .setResolutionSelector(selectorOf(closestTo(resolution.video)))
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setTargetRotation(rotation)
-                .build()
-        // Also without a detector, until the first frame.
-        frames.setAnalyzer(analysis, detectors)
-
         photos =
             ImageCapture
                 .Builder()
@@ -326,6 +336,28 @@ internal class CameraSession(
 
         val isOnItsSide = info.getSensorRotationDegrees(rotation) % 180 != 0
         viewPort = ViewPort.Builder(if (isOnItsSide) Rational(3, 4) else Rational(4, 3), rotation).build()
+    }
+
+    /** Binds with the largest frames that this camera takes. Throws what CameraX throws for the smallest. */
+    private fun bindLargest(info: CameraInfo) {
+        val sizes = request.analysis.sizes(request.resolution.video)
+        for (size in sizes) {
+            frames =
+                ImageAnalysis
+                    .Builder()
+                    .setResolutionSelector(selectorOf(closestTo(size)))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setTargetRotation(texture.display)
+                    .build()
+            // Also without a detector, until the first frame.
+            frames.setAnalyzer(analysis, detectors)
+            planUseCases(info)
+            try {
+                return bindOnly(idleSet, info)
+            } catch (error: IllegalArgumentException) {
+                if (size == sizes.last()) throw error
+            }
+        }
     }
 
     /** The analysed frames are fewer while a detector holds one, so the camera itself is asked. */
@@ -442,7 +474,19 @@ internal class CameraSession(
             "height" to height,
             "quarterTurns" to quarterTurns,
             "mirrored" to isMirrored,
+        ) + analysisSize()
+
+    /** Of the analysed frames as they became, upright. Empty while a recording has their place. */
+    private fun analysisSize(): Map<String, Any?> {
+        val info = frames.resolutionInfo ?: return emptyMap()
+        val size = info.resolution
+        val isOnItsSide = info.rotationDegrees % 180 != 0
+
+        return mapOf(
+            "analysisWidth" to if (isOnItsSide) size.height else size.width,
+            "analysisHeight" to if (isOnItsSide) size.width else size.height,
         )
+    }
 
     private fun abilitiesOf(info: CameraInfo): Map<String, Any?> {
         val zoom = info.zoomState.value

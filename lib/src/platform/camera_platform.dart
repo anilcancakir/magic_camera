@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:magic/magic.dart' show MagicFile;
 
 import '../camera_device.dart';
 import '../camera_picture.dart';
 import '../detectors/camera_result.dart';
+import '../tracking/region_layout.dart';
 import 'native_event.dart';
 
 /// What stands between the rules of a session and a real camera.
@@ -53,6 +56,18 @@ abstract interface class CameraPlatform {
   /// them, until the next call for it.
   Future<void> pin(int id, int follow, List<int> frames);
 
+  /// Keeps, cuts and drops the pictures of tracks. False when the frame to
+  /// keep was not held any more. Needs no open camera.
+  Future<bool> keep(KeepRequest request);
+
+  /// A JPEG of part of a kept picture, null when that is gone. Needs no open
+  /// camera.
+  Future<Uint8List?> render(RenderRequest request);
+
+  /// The lines on part of a kept picture, null when that is gone. One at a
+  /// time, behind detection and linking. Needs no open camera.
+  Future<List<CameraTextLine>?> readText(TextRequest request);
+
   /// Changes what is not null. [focus] is a point of the upright, unmirrored
   /// picture, from 0 to 1.
   Future<void> set(
@@ -99,6 +114,8 @@ class OpenRequest {
     this.detectors = const <DetectorRequest>[],
     this.video = false,
     this.audio = false,
+    this.analysis = CameraAnalysis.standard,
+    this.prepareText = false,
   });
 
   final int id;
@@ -114,6 +131,99 @@ class OpenRequest {
   final bool video;
 
   final bool audio;
+
+  final CameraAnalysis analysis;
+
+  /// Whether the text recogniser is to be ready before it is asked.
+  final bool prepareText;
+}
+
+/// Cut the [area] of the kept picture [from] as the picture [as], with no side
+/// longer than [maxSide] pixels.
+typedef PictureCut = ({int from, int as, Rect area, int maxSide});
+
+/// What to do with the kept pictures, in this order: cut, drop, keep. Each has
+/// a number of its own in the process. Places are parts of the upright,
+/// unmirrored picture.
+class KeepRequest {
+  const KeepRequest({
+    required this.follow,
+    this.frame,
+    this.keep,
+    this.crops = const <PictureCut>[],
+    this.drop = const <int>[],
+  });
+
+  final int follow;
+
+  /// The frame that the native half holds for the frame memory [follow], which
+  /// is free again after this.
+  final int? frame;
+
+  /// The number to keep that frame under, null for not at all.
+  final int? keep;
+
+  final List<PictureCut> crops;
+  final List<int> drop;
+}
+
+/// The part [area] of the kept picture [picture], scaled to [width] by
+/// [height] and drawn [pad] pixels below the top of the answer, then marked.
+class RenderRequest {
+  const RenderRequest({
+    required this.picture,
+    required this.area,
+    required this.width,
+    required this.height,
+    required this.quality,
+    required this.track,
+    this.pad = 0,
+    this.line = 1,
+    this.outlines = const <PixelRect>[],
+    this.plates = const <Plate>[],
+  });
+
+  final int picture;
+  final Rect area;
+
+  /// Of the scaled part, in pixels.
+  final int width;
+  final int height;
+
+  final int pad;
+  final int quality;
+
+  /// The thickness of an outline's dark edges.
+  final int line;
+
+  final List<PixelRect> outlines;
+  final List<Plate> plates;
+
+  /// The first track shown, which a test's camera answers by.
+  final int track;
+}
+
+/// Read the text of [area] of the kept picture [picture].
+class TextRequest {
+  const TextRequest({
+    required this.picture,
+    required this.area,
+    required this.track,
+    this.words = const <String>[],
+    this.languages = const <String>[],
+  });
+
+  final int picture;
+  final Rect area;
+
+  /// Words that the recogniser is to expect. Apple only.
+  final List<String> words;
+
+  /// As BCP 47 tags, none for the device's own. Apple only.
+  final List<String> languages;
+
+  /// Which track it is, which a test's camera answers by.
+  final int track;
 }
 
 /// One photo as the session asks for it, which a test reads from

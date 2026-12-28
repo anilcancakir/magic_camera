@@ -170,6 +170,8 @@ Widget numberedThings(CameraSession session, ObjectDetector things) => CameraVie
 
 `session.follow(SurfaceMark(points))` does the same for a flat surface you mark: it says where it is later, or that it is lost.
 
+Of a track you can then ask for `session.cutOut(track)`, the text on it with `session.readText(track)`, and `session.regions(ids)`: the fewest pictures that show several things, each with a number beside its outline. They also work after a thing left the view. `CameraSession(analysis: CameraAnalysis.fullHd)` cuts them from larger frames. [Pictures and text](https://anilcancakir.com/magic/docs/camera/basics/detectors#pictures-and-text) has the rules; on Android text needs `magic_camera.text=true`.
+
 ## Your own widgets on the same camera
 
 A `CameraSession` opens the camera, `CameraView` shows it and `CameraFrame` draws a cut-out. Nothing opens before `start`.
@@ -246,7 +248,7 @@ The slots are `closeBuilder`, `torchBuilder`, `flashBuilder`, `switchBuilder`, `
 
 ## Optional libraries on Android
 
-The code scanner and classifiers of Android are ML Kit libraries, the object detector uses LiteRT, and none ships until the app turns it on in its `android/gradle.properties`, for example with `magic_camera.codes=true`:
+The code scanner, the classifiers and the text recogniser of Android are ML Kit libraries, the object detector uses LiteRT, and none ships until the app turns it on in its `android/gradle.properties`, for example with `magic_camera.codes=true`:
 
 | Property | Default | Brings |
 |---|---|---|
@@ -254,8 +256,9 @@ The code scanner and classifiers of Android are ML Kit libraries, the object det
 | `magic_camera.labels` | `false` | `LabelDetector`, `LabelDetector.food()` |
 | `magic_camera.model` | `false` | `ModelDetector` with your `.tflite` |
 | `magic_camera.objects` | `false` | `ObjectDetector` with your `.tflite` (LiteRT) |
+| `magic_camera.text` | `false` | `CameraSession.readText`: Latin script |
 
-A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64.
+A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64. `magic_camera.text` alone added about 31 MB with all ABIs, 44.1 to 75.6 MB.
 
 ## Permissions
 

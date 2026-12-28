@@ -49,6 +49,9 @@ internal enum class DetectorKind(
     // The graphics delegate, which only the switch of this package brings along for certain.
     OBJECTS("org.tensorflow.lite.gpu.GpuDelegate"),
     SIGNALS(null),
+
+    /** No detector of Dart's: [TextReader] reads kept pictures only. */
+    TEXT("com.google.mlkit.vision.text.latin.TextRecognizerOptions"),
     ;
 
     /** Whether the app was built with the library, which another plugin may also have brought. */
@@ -108,10 +111,20 @@ internal sealed interface Reading {
         val unit: String,
     ) : Reading
 
+    data class Text(
+        val lines: List<TextLine>,
+    ) : Reading
+
     data class Failed(
         val cause: Exception?,
     ) : Reading
 }
+
+internal data class TextLine(
+    val text: String,
+    val bounds: Box,
+    val confidence: Double,
+)
 
 internal data class Code(
     val value: String,
@@ -146,6 +159,7 @@ internal fun readerOf(
         DetectorKind.OBJECTS -> ObjectReader(context, spec.asset!!)
         DetectorKind.FRAMES -> error("Frames are encoded, not read.")
         DetectorKind.SIGNALS -> error("Signals need no reader.")
+        DetectorKind.TEXT -> TextReader()
     }
 
 /** The map that Dart reads. [placed] moves a place of the whole frame into the picture. */
@@ -166,15 +180,20 @@ internal fun Reading.toMap(
                     labels.map { mapOf("label" to it.name, "index" to it.index, "confidence" to it.confidence) },
             )
         is Reading.Objects -> objectsMap(key, placed)
+        is Reading.Text -> error("Text is no result of a detector.")
         is Reading.Failed -> error("A failure is no result.")
     }
+
+/** What has its centre in the picture, at the place there that [placed] gives. */
+internal fun Reading.Objects.inPicture(placed: (Box) -> Box): Reading.Objects =
+    copy(found = found.map { it.copy(box = placed(it.box)) }.filter { it.box.hasCentreInside })
 
 /** The boxes travel as one list of numbers: left, top, width and height of each. */
 private fun Reading.Objects.objectsMap(
     key: String,
     placed: (Box) -> Box,
 ): Map<String, Any?> {
-    val kept = found.map { it.copy(box = placed(it.box)) }.filter { it.box.hasCentreInside }
+    val kept = inPicture(placed).found
     val boxes = FloatArray(kept.size * 4)
     kept.forEachIndexed { i, one ->
         val box = one.box.clamped()
@@ -194,13 +213,21 @@ private fun Reading.Objects.objectsMap(
     )
 }
 
+internal fun Box.toMap(): Map<String, Any?> =
+    mapOf(
+        "left" to left,
+        "top" to top,
+        "width" to width,
+        "height" to height,
+    )
+
 private fun Code.toMap(placed: (Box) -> Box): Map<String, Any?> {
     val box = placed(bounds).clamped()
 
     return mapOf(
         "value" to value,
         "format" to format,
-        "bounds" to mapOf("left" to box.left, "top" to box.top, "width" to box.width, "height" to box.height),
+        "bounds" to box.toMap(),
         "corners" to
             corners.flatMap { corner ->
                 val spot = placed(Box(corner.x, corner.y, corner.x, corner.y)).clamped()

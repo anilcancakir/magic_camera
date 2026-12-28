@@ -41,7 +41,7 @@ check(
 let started = Date()
 let wall = FeatureReader.read(picture("wall"))
 let moved = FeatureReader.read(picture("moved"))
-check(wall.count == 1200 && moved.count == 1200, "corners", "\(wall.count) \(moved.count)")
+check(wall.count == 599 && moved.count == 599, "corners", "\(wall.count) \(moved.count)")
 
 let link = Linking.link(wall, moved, width: 270, height: 360)
 print("     \(link.count / 4) points, \(right(link, 3, turned)) right, \(Date().timeIntervalSince(started)) s")

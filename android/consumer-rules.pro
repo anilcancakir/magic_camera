@@ -3,6 +3,7 @@
 -keep class com.google.mlkit.vision.barcode.BarcodeScanning
 -keep class com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 -keep class com.google.mlkit.vision.label.custom.CustomImageLabelerOptions
+-keep class com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 # ML Kit makes its own parts by name, with a constructor that its rules do not
 # keep. From AGP 9 on R8 drops it, and every reader fails in a release build.
@@ -10,7 +11,7 @@
     void <init>();
 }
 
-# What CodeReader, LabelReader and ModelReader name. Each is loaded only behind
+# What CodeReader, LabelReader, ModelReader and TextReader name. Each is loaded only behind
 # Library.isPresent, so an app may leave its library out.
 -dontwarn com.google.android.gms.tasks.OnCompleteListener
 -dontwarn com.google.android.gms.tasks.Task
@@ -31,6 +32,14 @@
 -dontwarn com.google.mlkit.vision.label.custom.CustomImageLabelerOptions$Builder
 -dontwarn com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 -dontwarn com.google.mlkit.vision.label.defaults.ImageLabelerOptions$Builder
+-dontwarn com.google.mlkit.vision.text.Text
+-dontwarn com.google.mlkit.vision.text.Text$Line
+-dontwarn com.google.mlkit.vision.text.Text$TextBlock
+-dontwarn com.google.mlkit.vision.text.TextRecognition
+-dontwarn com.google.mlkit.vision.text.TextRecognizer
+-dontwarn com.google.mlkit.vision.text.TextRecognizerOptionsInterface
+-dontwarn com.google.mlkit.vision.text.latin.TextRecognizerOptions
+-dontwarn com.google.mlkit.vision.text.latin.TextRecognizerOptions$Builder
 
 # DetectorKind.isAvailable looks for GpuDelegate by name, and LiteRT's native half calls
 # back into its classes by name, which its own rules do not all keep.

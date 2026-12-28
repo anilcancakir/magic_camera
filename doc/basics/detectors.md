@@ -315,7 +315,7 @@ The session keeps up to 3 views of every confirmed track: large, sharp and not c
 
 - Pictures are upright, unmirrored JPEGs, cut from the analysed frame, scaled down once to `edge` at most and never enlarged.
 - `regions` leaves out an id that no view is held of. Things that were never in one frame come on separate pictures. `outlines: false` gives the same pictures without marks; `marks` is filled either way.
-- Nothing readable is an empty list. One text is read at a time, after detection and linking, which it never delays; a second call for a track that is being read gets the same answer.
+- Nothing readable is an empty list. One text is read at a time, after detection and linking, which it never delays; a second call for a track that is being read gets the same answer. On Android the recogniser's first load does make a `CodeDetector` or `LabelDetector` of the same session wait.
 - Text is read with Vision on Apple, where `words` are expected words and `languages` BCP 47 tags (none: the device's). On Android it is ML Kit for Latin script, which takes neither, behind `magic_camera.text=true`; an app without it gets a `CameraException` with `CameraFailure.missingLibrary`.
 - The first text call of a process can take long. `CameraSession(prepareText: true)` makes the recogniser ready in the background when a session with a `follow: true` detector starts.
 - On the web there are no tracks, and so no pictures or text.

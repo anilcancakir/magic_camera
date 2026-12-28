@@ -24,6 +24,21 @@ void main() {
   ];
 
   group('which frames are kept', () {
+    test('a thing that ends a rounding past the edge keeps its view', () {
+      final ViewBook book = ViewBook(mostFrames: 1);
+      // As 0.6 and 0.4 come to Dart from two 32 bit numbers.
+      const TrackBox atEdge = TrackBox(0.6000000238, 0.3, 1.0000000298, 0.6);
+      for (final int id in <int>[1, 2]) {
+        book.see(
+          seen: <int, Sighting>{id: const Sighting(atEdge, 0.5)},
+          frameSize: _frame,
+          at: Duration(seconds: id),
+        );
+      }
+
+      expect(book.viewsOf(1), hasLength(1));
+    });
+
     test('a thing at the edge of what the frame covers is cut by it', () {
       const TrackBox area = TrackBox(0.125, 0, 0.875, 1);
       book.see(

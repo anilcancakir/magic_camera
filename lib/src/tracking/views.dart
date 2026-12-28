@@ -155,9 +155,12 @@ class ViewBook {
     required Duration at,
     TrackBox area = const TrackBox(0, 0, 1, 1),
   }) {
+    // A box that comes as 32 bit numbers can end a rounding past the edge, and
+    // a cut, which stays inside, would then not hold its thing.
     final Map<int, Sighting> wanted = <int, Sighting>{
       for (final MapEntry<int, Sighting> one in seen.entries)
-        if (!_released.contains(one.key)) one.key: one.value,
+        if (!_released.contains(one.key))
+          one.key: Sighting(one.value.box.within(area), one.value.sharpness),
     };
     // 1. Which things this frame shows better than what is held of them.
     final Map<int, (int, double)> taken = <int, (int, double)>{};

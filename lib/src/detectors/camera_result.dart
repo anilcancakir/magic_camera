@@ -209,7 +209,8 @@ class CameraTextLine {
   /// As the surest reading of it had it.
   final String text;
 
-  /// Where it was read, from 0 to 1 in the thing's `CameraCutOut`.
+  /// Where it was read, from 0 to 1 in the cut of the view it was read on. That
+  /// is the thing's `CameraCutOut` only where this was its best view.
   final Rect bounds;
 
   /// Of the surest reading, from 0 to 1. The scales of two platforms do not

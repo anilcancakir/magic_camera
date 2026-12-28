@@ -115,6 +115,9 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     final Stopwatch clock = Stopwatch()..start();
     final CameraCutOut? cutOut = await _session.cutOut(track);
     final double cutOutTook = _milliseconds(clock);
+    // Leaving the screen disposes the session, which then answers nothing.
+    if (!mounted) return;
+
     final List<CameraTextLine> lines = await _read(track);
     if (!mounted) return;
 
@@ -206,9 +209,15 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     // The line wants a tenth text call: what taps did not bring is read now.
     final List<CameraTrack> tracks = _confirmed;
     await _ask(() async {
-      for (int i = 0; tracks.isNotEmpty && _textTook.length < 10; i++) {
+      for (
+        int i = 0;
+        mounted && tracks.isNotEmpty && _textTook.length < 10;
+        i++
+      ) {
         await _read(tracks[i % tracks.length]);
       }
+      if (!mounted) return;
+
       await _regions(<int>[for (final CameraTrack track in tracks) track.id]);
     });
     if (!mounted) return;

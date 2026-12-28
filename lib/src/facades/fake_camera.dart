@@ -110,21 +110,50 @@ class FakeCamera {
       _platform.see(DetectorKind.model, labels: _labels(classes));
 
   /// One frame for the `ObjectDetector`s, whose model ran for [took] on
-  /// [unit]. An object with an empty label is named by the detector.
+  /// [unit]. An object with an empty label is named by the detector. [age] is
+  /// how long before the last [seeSignals] the frame was taken.
   void seeObjects(
     List<CameraObject> objects, {
     Duration took = const Duration(milliseconds: 20),
     ProcessingUnit unit = ProcessingUnit.neural,
+    Duration age = Duration.zero,
   }) => _platform.see(
     DetectorKind.objects,
     objects: objects,
     took: took,
     unit: unit,
+    age: age,
   );
 
-  /// One frame for the `SignalDetector`s.
-  void seeSignals(CameraSignals signals) =>
-      _platform.see(DetectorKind.signals, signals: signals);
+  /// One frame for the `SignalDetector`s. Each is taken 100 ms after the one
+  /// before, which is the clock of the other frames.
+  void seeSignals(CameraSignals signals) {
+    _platform.clock += const Duration(milliseconds: 100);
+    _platform.see(DetectorKind.signals, signals: signals);
+  }
+
+  /// One frame for the `ObjectDetector`s that follow, with the tracks in view:
+  /// their boxes by id. A confirmed id that was here before and is not now is
+  /// out of view, and comes back when it is named again. The ids in
+  /// [unconfirmed] are not confirmed yet. [age] is as in [seeObjects].
+  void seeTracks(
+    Map<int, Rect> boxes, {
+    String label = '',
+    Set<int> unconfirmed = const <int>{},
+    Duration age = Duration.zero,
+  }) => _platform.seeTracks(boxes, label, unconfirmed, age);
+
+  /// The `ObjectDetector`s that follow find that [gone] is [kept], which takes
+  /// its place where only [gone] was in view.
+  void joinTracks(int kept, int gone) => _platform.joinTracks(kept, gone);
+
+  /// A surface that was followed is in the picture, with its corners at
+  /// [points].
+  void seeSurface(int surface, List<Offset> points, {double confidence = 1}) =>
+      _platform.seeSurface(surface, points, confidence);
+
+  /// A surface that was seen is not found any more.
+  void loseSurface(int surface) => _platform.seeSurface(surface, null, 0);
 
   /// One frame with nothing in it, for every detector but the signals.
   void seeNothing() {
@@ -249,6 +278,11 @@ class _FakePlatform implements CameraPlatform {
 
   List<DetectorRequest> _detectors = const <DetectorRequest>[];
 
+  /// The camera's clock, which [FakeCamera.seeSignals] moves.
+  Duration clock = Duration.zero;
+
+  final Map<int, CameraTrack> _tracks = <int, CameraTrack>{};
+
   /// What waits for [openingTime], null once it was closed.
   int? _opening;
   int? _interrupted;
@@ -284,6 +318,7 @@ class _FakePlatform implements CameraPlatform {
     Duration? took,
     ProcessingUnit? unit,
     CameraSignals? signals,
+    Duration age = Duration.zero,
   }) {
     for (final String key in _keysOf(kind)) {
       _events.add(
@@ -297,11 +332,101 @@ class _FakePlatform implements CameraPlatform {
             took: took,
             unit: unit,
             signals: signals,
+            at: clock - age,
           ),
         ),
       );
     }
   }
+
+  void seeTracks(
+    Map<int, Rect> boxes,
+    String label,
+    Set<int> unconfirmed,
+    Duration age,
+  ) {
+    for (final CameraTrack track in _tracks.values.toList()) {
+      if (boxes.containsKey(track.id)) continue;
+      if (!track.isConfirmed) {
+        _tracks.remove(track.id);
+        continue;
+      }
+      _tracks[track.id] = CameraTrack(
+        id: track.id,
+        object: track.object,
+        bounds: track.bounds,
+        isInView: false,
+      );
+    }
+    for (final MapEntry<int, Rect> box in boxes.entries) {
+      _tracks[box.key] = CameraTrack(
+        id: box.key,
+        object: CameraObject(
+          label: label,
+          index: 0,
+          confidence: 1,
+          bounds: box.value,
+        ),
+        bounds: box.value,
+        isConfirmed: !unconfirmed.contains(box.key),
+      );
+    }
+    _playTracks(age);
+  }
+
+  void joinTracks(int kept, int gone) {
+    final CameraTrack? left = _tracks.remove(gone);
+    final CameraTrack? stays = _tracks[kept];
+    if (left == null || stays == null) {
+      throw StateError('There are no tracks $kept and $gone.');
+    }
+    if (left.isInView && !stays.isInView) {
+      _tracks[kept] = CameraTrack(
+        id: kept,
+        object: left.object,
+        bounds: left.bounds,
+      );
+    }
+    _playTracks(Duration.zero, joins: <(int, int)>[(kept, gone)]);
+  }
+
+  void _playTracks(
+    Duration age, {
+    List<(int, int)> joins = const <(int, int)>[],
+  }) {
+    final List<CameraTrack> tracks = _tracks.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    for (final DetectorRequest detector in _detectors.toList()) {
+      if (detector.follow == null) continue;
+
+      _events.add(
+        NativeResult(
+          _id,
+          NativeReading(
+            detector.key,
+            objects: <CameraObject>[
+              for (final CameraTrack track in tracks)
+                if (track.isInView) track.object,
+            ],
+            took: const Duration(milliseconds: 20),
+            unit: ProcessingUnit.neural,
+            at: clock - age,
+            scripted: ScriptedTracks(tracks, joins: joins),
+          ),
+        ),
+      );
+    }
+  }
+
+  void seeSurface(int surface, List<Offset>? points, double confidence) =>
+      _events.add(
+        NativeSurface(
+          _id,
+          surface: surface,
+          points: points,
+          confidence: confidence,
+        ),
+      );
 
   void setHeat(CameraHeat heat) => _events.add(NativeHeat(_id, heat));
 

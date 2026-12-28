@@ -92,9 +92,16 @@ class ObjectFollower {
     ];
   }
 
+  /// Set once a test says the tracks, which the rules then leave alone.
+  bool _isScripted = false;
+
   /// Tracks as a test says them.
-  List<CameraEvent> play(ScriptedTracks scripted) =>
-      _report(scripted.tracks, scripted.joins);
+  List<CameraEvent> play(ScriptedTracks scripted) {
+    _isScripted = true;
+    _lastFrame = (frame: 0, size: (width: 360, height: 640));
+
+    return _report(scripted.tracks, scripted.joins);
+  }
 
   /// Does a portion of the joining.
   List<CameraEvent> join(int steps) {
@@ -112,8 +119,7 @@ class ObjectFollower {
 
   List<CameraEvent> _changes() {
     final List<Join> joins = _tracker.takeJoins();
-    // Also what a scripted frame said stays until the rules say otherwise.
-    if (_lastFrame == null) return const <CameraEvent>[];
+    if (_isScripted) return const <CameraEvent>[];
 
     return _report(
       <CameraTrack>[

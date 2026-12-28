@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
 ### Added
 
 - `ObjectDetector`: the app's own detection model on Android, iOS and macOS gives class, score and box of everything in each analysed frame, as `ObjectsSeen`, with how long it ran and on what. Apple runs an `.mlmodel` or a `.mlpackage.tar` with Core ML, Android a `.tflite` with LiteRT, behind the new switch `magic_camera.objects` (off by default).

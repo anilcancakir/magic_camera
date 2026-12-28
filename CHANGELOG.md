@@ -15,10 +15,14 @@ All notable changes to this project will be documented in this file.
 - `CameraTracks`: a widget of yours on every track, moved with the picture on every shown frame.
 - `CameraSession.follow(SurfaceMark)`: a marked flat surface is reported as `SurfaceSeen` or `SurfaceLost`.
 - `FakeCamera.seeTracks`, `joinTracks`, `seeSurface` and `loseSurface`.
+- Pictures and text of a track, also after it left the view: `CameraSession.cutOut`, `regions` (the fewest numbered pictures that show several things), `readText` and `release`. The session keeps up to 3 views of every confirmed track in at most 12 frames. Text is read with Vision on Apple and with ML Kit text recognition (Latin) on Android, behind the new switch `magic_camera.text` (off by default).
+- `CameraSession(analysis: CameraAnalysis.fullHd or ultraHd)` analyses larger frames where the device can, `CameraPicture.analysisSize` says which; `CameraSession(prepareText: true)` readies the text recogniser at the start.
+- `FakeCamera.setTrackPicture`, `setText`, `viewDelay`, `viewFailure` and `framesKept`.
 
 ### Changed
 
-- `CameraDetector`, `CameraEvent` and `DetectorKind` have new cases: an exhaustive `switch` over one of them needs them to compile.
+- `CameraDetector`, `CameraEvent`, `DetectorKind` and `CameraFailure` (`missingLibrary`) have new cases: an exhaustive `switch` over one of them needs them to compile.
+- Linking a frame of a `follow: true` detector takes much less time, with 600 corners a frame instead of 1200; the ids are the same.
 
 ## [1.0.1] - 2026-12-25
 

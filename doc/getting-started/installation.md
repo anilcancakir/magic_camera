@@ -81,9 +81,12 @@ magic_camera.codes=true
 magic_camera.labels=true
 magic_camera.model=true
 magic_camera.objects=true
+magic_camera.text=true
 ```
 
 `magic_camera.objects` brings LiteRT 1.4.2 (`litert` and `litert-gpu`) for an `ObjectDetector`. It builds with the Kotlin plugin 2.2 or later that the package needs anyway, and its R8 rules come with the package. An app that already has another TensorFlow Lite library, such as `org.tensorflow:tensorflow-lite`, would ship the same classes twice.
+
+`magic_camera.text` brings ML Kit text recognition for Latin script, with its model in the app, for [`readText`](../basics/detectors.md#pictures-and-text).
 
 A detector whose library is off answers `DetectorIssue.missingLibrary`. See [Platforms](../guides/platforms.md#android) for what each one adds.
 

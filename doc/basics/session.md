@@ -41,7 +41,7 @@ A session shows nothing by itself: put a `CameraView` over it, see [Screen](scre
 
 | Member | Returns | Meaning |
 |:-------|:--------|:--------|
-| `CameraSession({detect, lens, cameraId, resolution, video, audio, autoCapture, cropWindow, followLifecycle, slowWhenHot})` | `CameraSession` | Nothing opens yet. |
+| `CameraSession({detect, lens, cameraId, resolution, video, audio, autoCapture, cropWindow, followLifecycle, slowWhenHot, analysis, prepareText})` | `CameraSession` | Nothing opens yet. |
 | `start()`, `stop()`, `dispose()` | `Future<void>` | Opens, closes, closes for good. |
 | `state` | `ValueListenable<CameraState>` | How it stands now. |
 | `events` | `Stream<CameraEvent>` | Everything that happens, repeats included. |
@@ -50,6 +50,7 @@ A session shows nothing by itself: put a `CameraView` over it, see [Screen](scre
 | `capture({crop, maxSide, quality, flash, mirror})` | `Future<MagicFile>` | A JPEG. |
 | `startRecording({maxDuration, audio})`, `stopRecording()` | `Future<void>`, `Future<MagicFile>` | A video. |
 | `setDetectors`, `mute` | `Future<void>` | See [Detectors](detectors.md). |
+| `cutOut`, `regions`, `readText`, `release` | | Of a track, see [Pictures and Text](detectors.md#pictures-and-text). |
 | `Camera.isSupported`, `Camera.cameras()`, `Camera.permission(...)`, `Camera.read(...)`, `Camera.open(...)` | | The facade. |
 
 Defaults: `lens` is `CameraLens.back`, `resolution` is `CameraResolution.high`, `video` and `audio` are false, `followLifecycle` is true. `cameraId` wins over `lens`; a device without that side uses the camera it has.

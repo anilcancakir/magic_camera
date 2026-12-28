@@ -57,6 +57,7 @@ ML Kit and LiteRT are optional and switched per app in `android/gradle.propertie
 | `magic_camera.labels` | `false` | `LabelDetector` |
 | `magic_camera.model` | `false` | `ModelDetector` |
 | `magic_camera.objects` | `false` | `ObjectDetector` (LiteRT, on the graphics chip or the processor) |
+| `magic_camera.text` | `false` | `CameraSession.readText` (ML Kit, Latin script) |
 
 A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64.
 

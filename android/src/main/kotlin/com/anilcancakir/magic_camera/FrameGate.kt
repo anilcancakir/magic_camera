@@ -4,8 +4,12 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Lets one frame at a time through to a detector, and none sooner than [everyMs] after the one before. */
 internal class FrameGate(
-    private val everyMs: Long,
+    everyMs: Long,
 ) {
+    /** May change while frames come. */
+    @Volatile
+    var everyMs: Long = everyMs
+
     private var isBusy = false
 
     private var isClosed = false

@@ -173,7 +173,7 @@ class CameraSignals {
 
   /// Under this [sharpness] the picture is blurred, at a `side` of 160. A
   /// larger `side` keeps more of the blur and reads lower.
-  static const double blurLimit = 0.3;
+  static const double blurLimit = 0.4;
 
   /// Over this `sideways` or `up` between two analysed frames 100 ms apart the
   /// picture moves too fast to be read.

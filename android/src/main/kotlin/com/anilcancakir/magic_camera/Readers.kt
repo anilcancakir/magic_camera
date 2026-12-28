@@ -66,5 +66,11 @@ internal class Readers {
         private const val EVERYONE = 1000
 
         val shared = Readers()
+
+        /**
+         * LiteRT's readers, apart from ML Kit's: a model that loads on the graphics chip takes
+         * seconds, which the codes and labels need not wait.
+         */
+        val objects = Readers()
     }
 }

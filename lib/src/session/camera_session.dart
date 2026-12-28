@@ -1202,6 +1202,22 @@ class CameraSession {
     );
   }
 
+  /// [viewport] for a box of [view] that lies exactly over the last view, which
+  /// may ask while it is laid out: no other box is measured.
+  @internal
+  CameraViewport? viewportOf(Size view) {
+    final _SessionView? shown = _views.lastOrNull;
+    final CameraPicture? picture = _picture;
+    if (shown == null || picture == null || view.isEmpty) return null;
+
+    return CameraViewport(
+      view: view,
+      picture: picture.size,
+      fit: shown.fit,
+      mirrored: shown.mirrored,
+    );
+  }
+
   /// Names [view] as the box the picture fills with [fit], [mirrored] as it is
   /// shown. Its size and place are read when needed, so only another fit or
   /// another mirroring has to be told again, which keeps its place among the

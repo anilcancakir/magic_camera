@@ -110,42 +110,6 @@ jobs:
           assert len(ids) == 12 and all(one == ids[0] and len(one) == 2 for one in ids), ids
           ' "$RUNNER_TEMP/ids.json"
 
-      # Temporary, removed once its numbers are read: the same movie through the code before.
-      - name: Time the linking before this branch
-        if: matrix.platform == 'macos'
-        run: |
-          base=aa593221e4510ffb4047e1c693c4efc4755e1f09
-          git fetch --depth=1 origin "$base"
-          sources=darwin/magic_camera/Sources/magic_camera
-          for build in before before600; do
-            mkdir -p "$RUNNER_TEMP/$build"
-            for file in Signals Features Linking FrameMemory; do
-              git show "$base:$sources/$file.swift" > "$RUNNER_TEMP/$build/$file.swift"
-            done
-          done
-          sed -i '' 's/static let most = 1200/static let most = 600/' "$RUNNER_TEMP/before600/Features.swift"
-          for build in before before600; do
-            swiftc -O -wmo -swift-version 5 "$RUNNER_TEMP/$build"/*.swift tool/replay/main.swift -o "$RUNNER_TEMP/$build/links"
-          done
-          for run in 1 2 3; do
-            echo "--- run $run: before, before with 600 corners, now"
-            for build in before before600; do
-              "$RUNNER_TEMP/$build/links" "$RUNNER_TEMP/movie.mp4" "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/$build/links.json"
-            done
-            "$RUNNER_TEMP/links" "$RUNNER_TEMP/movie.mp4" "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/links.json"
-          done
-          dart tool/replay/replay.dart "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/before/links.json" "$RUNNER_TEMP/before/ids.json"
-          python3 -c '
-          import json, sys
-          def linked(path):
-              frames = json.load(open(path))["frames"]
-              first = frames[0]["frame"]
-              return [(f["frame"] - first, f["key"], [(l["frame"] - first, l["points"]) for l in f["links"]]) for f in frames]
-          assert linked(sys.argv[1]) == linked(sys.argv[2]), "the links differ from the code before with 600 corners"
-          assert json.load(open(sys.argv[3])) == json.load(open(sys.argv[4])), "the ids differ from the code before"
-          print("same links as before with 600 corners, same ids as before")
-          ' "$RUNNER_TEMP/before600/links.json" "$RUNNER_TEMP/links.json" "$RUNNER_TEMP/before/ids.json" "$RUNNER_TEMP/ids.json"
-
       - name: Create an app that uses the package
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -172,7 +136,7 @@ jobs:
           cp android/gradle.properties "$RUNNER_TEMP/gradle.properties"
           for switch in false true; do
             cp "$RUNNER_TEMP/gradle.properties" android/gradle.properties
-            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" objects "$switch" >> android/gradle.properties
+            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" objects "$switch" text "$switch" >> android/gradle.properties
             flutter build apk --release
           done
 

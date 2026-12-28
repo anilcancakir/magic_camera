@@ -1,0 +1,207 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magic_camera/src/tracking/point_link.dart';
+import 'package:magic_camera/src/tracking/track_box.dart';
+import 'package:magic_camera/src/tracking/views.dart';
+
+const FrameSize _frame = (width: 2000, height: 4000);
+const TrackBox _small = TrackBox(0.4, 0.4, 0.5, 0.5);
+const TrackBox _large = TrackBox(0.3, 0.3, 0.6, 0.6);
+const TrackBox _cut = TrackBox(0, 0.3, 0.3, 0.6);
+
+void main() {
+  late ViewBook book;
+
+  setUp(() => book = ViewBook());
+
+  ViewOrders see(int second, Map<int, Sighting> seen) =>
+      book.see(seen: seen, frameSize: _frame, at: Duration(seconds: second));
+
+  List<double> widths(int id) => <double>[
+    for (final (_, Sighting one) in book.viewsOf(id)) one.box.width,
+  ];
+
+  group('which frames are kept', () {
+    test('the first sight of a track', () {
+      final ViewOrders orders = see(0, <int, Sighting>{
+        1: const Sighting(_small, 0.5),
+      });
+
+      expect(orders.keep, isNotNull);
+      expect(book.viewsOf(1), hasLength(1));
+    });
+
+    test('a better one within a second replaces the last', () {
+      see(0, <int, Sighting>{1: const Sighting(_small, 0.5)});
+      final ViewOrders orders = see(0, <int, Sighting>{
+        1: const Sighting(_large, 0.5),
+      });
+
+      expect(orders.keep, isNotNull);
+      expect(orders.drop, hasLength(1));
+      expect(widths(1), <Object>[closeTo(0.3, 1e-9)]);
+    });
+
+    test('one hardly better is not', () {
+      see(0, <int, Sighting>{1: const Sighting(_large, 0.5)});
+
+      expect(
+        see(3, <int, Sighting>{1: const Sighting(_large, 0.5)}).keep,
+        isNotNull,
+        reason: 'a second view of a track that has room for three',
+      );
+      see(6, <int, Sighting>{1: const Sighting(_large, 0.5)});
+      expect(
+        see(9, <int, Sighting>{1: const Sighting(_large, 0.55)}).keep,
+        isNull,
+      );
+    });
+
+    test('the three best, large, sharp and whole first', () {
+      see(0, <int, Sighting>{1: const Sighting(_cut, 0.9)});
+      see(2, <int, Sighting>{1: const Sighting(_large, 0.1)});
+      see(4, <int, Sighting>{1: const Sighting(_large, 0.8)});
+      see(6, <int, Sighting>{1: const Sighting(_small, 0.8)});
+
+      expect(book.viewsOf(1), hasLength(3));
+      expect(book.viewsOf(1).first.$2.sharpness, 0.8);
+      expect(widths(1).first, closeTo(0.3, 1e-9));
+    });
+
+    test('a frame serves every track in it', () {
+      see(0, <int, Sighting>{
+        1: const Sighting(_small, 0.5),
+        2: const Sighting(_large, 0.5),
+      });
+
+      expect(book.viewsOf(1).single.$1.id, book.viewsOf(2).single.$1.id);
+    });
+  });
+
+  group('at most twelve frames', () {
+    test('a hundred tracks never hold more', () {
+      for (int i = 0; i < 100; i++) {
+        final double left = (i % 8) / 10;
+        see(i * 2, <int, Sighting>{
+          i: Sighting(TrackBox(left, 0.4, left + 0.1, 0.5), 0.5),
+        });
+        expect(book.frames, lessThanOrEqualTo(12), reason: 'after track $i');
+      }
+      // Every track still has a picture, the older ones a cut of theirs.
+      for (int i = 0; i < 100; i++) {
+        expect(book.viewsOf(i), isNotEmpty, reason: 'track $i');
+      }
+    });
+
+    test('the cuts come before the frame goes', () {
+      for (int i = 0; i < 12; i++) {
+        see(i * 2, <int, Sighting>{i: const Sighting(_small, 0.5)});
+      }
+      final ViewOrders orders = see(30, <int, Sighting>{
+        12: const Sighting(_small, 0.5),
+      });
+
+      expect(orders.crops, hasLength(1));
+      expect(orders.drop, <int>[orders.crops.single.from]);
+      expect(orders.crops.single.area.left, closeTo(0.375, 1e-9));
+      expect(orders.crops.single.area.right, closeTo(0.525, 1e-9));
+    });
+
+    test('things seen together stay together in the cuts', () {
+      see(0, <int, Sighting>{
+        1: const Sighting(TrackBox(0.1, 0.1, 0.2, 0.2), 0.5),
+        2: const Sighting(TrackBox(0.8, 0.8, 0.9, 0.9), 0.5),
+      });
+      for (int i = 0; i < 12; i++) {
+        // Two each and sharper, so that the first frame is missed least.
+        see(2 + i * 2, <int, Sighting>{
+          10 + i: const Sighting(_large, 0.9),
+          50 + i: const Sighting(_large, 0.9),
+        });
+      }
+
+      expect(book.plan(<int>[1, 2], margin: 0.25), hasLength(1));
+      // And each has a cut of its own, at the full size.
+      expect(book.viewsOf(1).first.$1.area.width, lessThan(0.2));
+    });
+  });
+
+  group('release, join and forget', () {
+    test('a released track has no views and is asked for no more', () {
+      see(0, <int, Sighting>{1: const Sighting(_small, 0.5)});
+
+      expect(book.release(1), hasLength(1));
+      expect(book.viewsOf(1), isEmpty);
+      expect(see(2, <int, Sighting>{1: const Sighting(_large, 1)}).keep, isNull);
+    });
+
+    test('joined tracks share their three best', () {
+      see(0, <int, Sighting>{1: const Sighting(_small, 0.5)});
+      see(2, <int, Sighting>{2: const Sighting(_large, 0.5)});
+      see(4, <int, Sighting>{2: const Sighting(_small, 0.9)});
+      see(6, <int, Sighting>{1: const Sighting(_large, 0.9)});
+
+      book.join(1, 2);
+
+      expect(book.viewsOf(1), hasLength(3));
+      expect(book.viewsOf(2), isEmpty);
+      expect(book.viewsOf(1).first.$2.sharpness, 0.9);
+    });
+
+    test('forgetting answers every picture', () {
+      see(0, <int, Sighting>{1: const Sighting(_small, 0.5)});
+      see(2, <int, Sighting>{2: const Sighting(_small, 0.5)});
+
+      expect(book.clear(), hasLength(2));
+      expect(book.viewsOf(1), isEmpty);
+    });
+  });
+
+  group('regions', () {
+    test('the fewest that show them all', () {
+      see(0, <int, Sighting>{
+        1: const Sighting(TrackBox(0.1, 0.1, 0.2, 0.2), 0.5),
+        2: const Sighting(TrackBox(0.3, 0.1, 0.4, 0.2), 0.5),
+      });
+      see(2, <int, Sighting>{
+        3: const Sighting(TrackBox(0.6, 0.6, 0.7, 0.7), 0.5),
+        4: const Sighting(TrackBox(0.8, 0.6, 0.9, 0.7), 0.5),
+      });
+      see(4, <int, Sighting>{
+        2: const Sighting(TrackBox(0.3, 0.3, 0.4, 0.4), 0.9),
+        3: const Sighting(TrackBox(0.5, 0.3, 0.6, 0.4), 0.9),
+      });
+
+      final List<Region> regions = book.plan(<int>[1, 2, 3, 4], margin: 0.25);
+
+      expect(regions, hasLength(2));
+      expect(
+        <List<int>>[for (final Region region in regions) region.ids]
+          ..sort((a, b) => a.first.compareTo(b.first)),
+        <List<int>>[
+          <int>[1, 2],
+          <int>[3, 4],
+        ],
+      );
+    });
+
+    test('the smallest area with the margin, inside the picture', () {
+      see(0, <int, Sighting>{
+        1: const Sighting(TrackBox(0.02, 0.4, 0.22, 0.5), 0.5),
+      });
+
+      final Region region = book.plan(<int>[1], margin: 0.25).single;
+
+      expect(region.area.left, 0);
+      expect(region.area.right, closeTo(0.27, 1e-9));
+      expect(region.area.top, closeTo(0.375, 1e-9));
+      expect(region.area.bottom, closeTo(0.525, 1e-9));
+    });
+
+    test('unknown ids are left out', () {
+      see(0, <int, Sighting>{1: const Sighting(_small, 0.5)});
+
+      expect(book.plan(<int>[7], margin: 0.25), isEmpty);
+      expect(book.plan(<int>[7, 1], margin: 0.25).single.ids, <int>[1]);
+    });
+  });
+}

@@ -18,6 +18,37 @@ class TrackBox {
   double get centerY => (top + bottom) / 2;
   double get area => max(0, width) * max(0, height);
 
+  /// The box around both.
+  TrackBox union(TrackBox other) => TrackBox(
+    min(left, other.left),
+    min(top, other.top),
+    max(right, other.right),
+    max(bottom, other.bottom),
+  );
+
+  /// With [margin] of its width and height more on each side.
+  TrackBox grown(double margin) => TrackBox(
+    left - margin * width,
+    top - margin * height,
+    right + margin * width,
+    bottom + margin * height,
+  );
+
+  /// The part of it that lies in [limit].
+  TrackBox within(TrackBox limit) => TrackBox(
+    max(left, limit.left),
+    max(top, limit.top),
+    min(right, limit.right),
+    min(bottom, limit.bottom),
+  );
+
+  /// Whether all of [other] lies in it.
+  bool holds(TrackBox other) =>
+      other.left >= left - 1e-9 &&
+      other.top >= top - 1e-9 &&
+      other.right <= right + 1e-9 &&
+      other.bottom <= bottom + 1e-9;
+
   /// Whether the centre lies in the picture.
   bool get isInPicture =>
       centerX > 0 && centerX < 1 && centerY > 0 && centerY < 1;

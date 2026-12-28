@@ -122,7 +122,7 @@ internal object Linking {
             if (agreeing.size < LEAST_AGREEING || agreeing.size < LEAST_SHARE * left.size) break
 
             agreeing.forEach { isKept[it] = true }
-            left = left.filter { !isKept[it] }
+            left = left.filter { !isKept[it] }.toIntArray()
         }
 
         val kept = found.indices.filter { isKept[it] }

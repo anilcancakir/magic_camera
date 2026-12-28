@@ -13,7 +13,7 @@ flutter run
 - iOS and macOS: add `NSCameraUsageDescription` to `ios/Runner/Info.plist` and `macos/Runner/Info.plist`, or the system ends the app.
 - macOS: add the `com.apple.security.device.camera` entitlement to `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`.
 - Video with sound: add `RECORD_AUDIO` to `android/app/src/main/AndroidManifest.xml`, `NSMicrophoneUsageDescription` to both `Info.plist` files, and `com.apple.security.device.audio-input` to both entitlement files.
-- Android: set `magic_camera.codes=true`, `magic_camera.labels=true` and `magic_camera.model=true` in `android/gradle.properties` (and `magic_camera.objects=true` for Objects), or the code scanner, the food hint and the own model say `missingLibrary`.
+- Android: set `magic_camera.codes=true`, `magic_camera.labels=true` and `magic_camera.model=true` in `android/gradle.properties` (and `magic_camera.objects=true` for Objects, `magic_camera.text=true` for the text on a thing), or the code scanner, the food hint and the own model say `missingLibrary`.
 - Web: for the food hint and the own model run `dart run magic:dowel install`, `dart run magic:dowel plugin:install magic_camera` and `dart run magic:dowel camera:web-vision`.
 
 ## Your own model
@@ -32,6 +32,8 @@ Without the file the screen shows `modelFailed`, once the model library (Android
 
 The Objects screen draws what a detection model finds. Put the model at `assets/objects.tflite` (Android) and `assets/objects.mlpackage.tar` (iOS and macOS, `COPYFILE_DISABLE=1 tar --format ustar -cf objects.mlpackage.tar objects.mlpackage`), in the form [Detectors](../doc/basics/detectors.md#the-model-file) names, and list the folder in `pubspec.yaml` as above. Without them the screen says so.
 
+A tap on a frame shows the thing's cut-out, the text read on it and the time each took. "Region" shows every thing in view on as few pictures as hold them.
+
 "Measure 3 minutes" runs the model every 200 ms and the signals every 100 ms from a 640 pixel copy, then shows one JSON line and prints it after `MAGIC_CAMERA_MEASURE`. Run it in a release or profile build (`flutter run --release`), with the phone uncharged and the screen on:
 
 | Key | Meaning |
@@ -43,4 +45,6 @@ The Objects screen draws what a detection model finds. Put the model at `assets/
 | `previewFps` | Frames the camera delivered per second |
 | `lateFrames` | Share of interface frames whose build or raster took longer than the display's frame time |
 | `highestHeat`, `heatSteps` | The warmest, and the second each step was first told |
+| `textFirstMs`, `textTenthMs` | How long the first and the tenth text call of the screen took, ms; calls that taps did not bring are made at the end |
+| `regionMs` | How long the last region took, ms |
 | `batteryChange` | From 0 to 1, negative for a loss; null where the device does not tell |

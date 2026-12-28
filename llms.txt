@@ -1,6 +1,6 @@
 # magic_camera
 
-> One camera session for Flutter on Android, iOS, macOS and the web: `Camera.open` is a full screen camera that answers a file, `CameraSession` runs it under your own widgets with code, label and model detectors, photos, video and frames, and `Camera.fake` stands in for the device in a test.
+> One camera session for Flutter on Android, iOS, macOS and the web: `Camera.open` is a full screen camera that answers a file, `CameraSession` runs it under your own widgets with code, label, model, object and signal detectors, photos, video and frames, and `Camera.fake` stands in for the device in a test.
 
 **Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: magic (`MagicFile`, `MagicPlatform.isTvOS`), web, crypto; dowel runs the installer. Needs no provider and no Magic boot; the dependencies of `magic` must fit the app's versions.
 
@@ -27,16 +27,19 @@ Future<void> takePhoto(BuildContext context) async {
 ## API
 
 - `Camera.isSupported` (bool, synchronous), `Camera.cameras()` (`CameraDevice(id, name, lens: CameraLens.front/back/external)`), `Camera.permission({kind: CameraPermissionKind.camera, ask: false})` returning `CameraPermission.granted/denied/undetermined`.
-- `Camera.open(context, {page})` returns `Future<MagicFile?>`; `Camera.read(MagicFile, detect: [...])` returns `CameraReading` (`of(detector)` gives a `DetectorStatus`), needs no camera, throws `ArgumentError` for a `FrameSampler`.
-- `CameraSession({detect, lens: CameraLens.back, cameraId, resolution: CameraResolution.high, video: false, audio: false, autoCapture, cropWindow, followLifecycle: true})`; `start`, `stop`, `dispose`; `state` (`ValueListenable<CameraState>`), `events` (`Stream<CameraEvent>`).
-- `CameraState`: `phase` (`CameraIdle`, `CameraOpening`, `CameraLive`, `CameraInterrupted(reason)`, `CameraDenied`, `CameraUnavailable(reason, message)`), `picture`, `abilities`, `controls`, `recording` (`elapsed`, `maxDuration`), `isCapturing`, `isLive`, `of(detector)`. `start` throws nothing for a refused or missing camera.
+- `Camera.open(context, {page})` returns `Future<MagicFile?>`; `Camera.read(MagicFile, detect: [...])` returns `CameraReading` (`of(detector)` gives a `DetectorStatus`), needs no camera, throws `ArgumentError` for a `FrameSampler` or a `SignalDetector`. `Camera.host()` returns `CameraHost(model, system, battery)`.
+- `CameraSession({detect, lens: CameraLens.back, cameraId, resolution: CameraResolution.high, video: false, audio: false, autoCapture, cropWindow, followLifecycle: true, slowWhenHot: true})`; `start`, `stop`, `dispose`; `state` (`ValueListenable<CameraState>`), `events` (`Stream<CameraEvent>`).
+- `CameraState`: `phase` (`CameraIdle`, `CameraOpening`, `CameraLive`, `CameraInterrupted(reason)`, `CameraDenied`, `CameraUnavailable(reason, message)`), `picture`, `abilities`, `controls`, `recording` (`elapsed`, `maxDuration`), `isCapturing`, `isLive`, `heat` (`CameraHeat.normal/light/serious/critical`), `of(detector)`. `start` throws nothing for a refused or missing camera.
 - Controls: `switchCamera()`, `switchTo({lens, cameraId})`, `setTorch(bool)`, `setZoom(double)`, `setExposure(double)`, `focusOn(Offset)`, `lockFocus(bool)`. Each needs a live picture and the ability.
 - `capture({crop: CameraCrop.none/preview/window, maxSide, quality: 90, flash: CameraFlash.off/on/auto, mirror: false})` returns an upright JPEG `MagicFile` in the cache directory.
 - `startRecording({maxDuration, audio})` on a `video: true` session, `stopRecording()` returns `MagicFile` (MP4; the web records MP4 or WebM). Events `RecordingStarted`, `RecordingFinished`, `RecordingInterrupted(file?)`. On Android ask for the microphone with `Camera.permission` before recording sound.
-- Events: `PhaseChanged`, `CameraResumable`, `CodeEntered`, `CodeLeft`, `LabelAppeared`, `LabelLeft`, `FrameSampled(detector, bytes, size)`, `DetectorIssueChanged`, `AutoCaptured`, `AutoCaptureFailed`, and the recording ones.
+- Events: `PhaseChanged`, `CameraResumable`, `CodeEntered`, `CodeLeft`, `LabelAppeared`, `LabelLeft`, `ObjectsSeen(detector, objects, took, unit)`, `SignalsRead(detector, signals)`, `HeatChanged(heat)`, `FrameSampled(detector, bytes, size)`, `DetectorIssueChanged`, `AutoCaptured`, `AutoCaptureFailed`, and the recording ones.
 - `CodeDetector({formats (all 13), leaveAfter: 900 ms, readWindow, every: 100 ms})`, formats `qr, ean13, ean8, upcA, upcE, code128, code39, code93, itf, codabar, dataMatrix, pdf417, aztec`; UPC-A is `upcA` with 12 digits when asked for, else `ean13`.
 - `LabelDetector({apple, android, web: LabelRule(labels, threshold:, sum:), appearAfter: 300 ms, leaveAfter: 600 ms, every: 200 ms})` and `LabelDetector.food()`.
 - `ModelDetector({apple: '.mlmodel' asset, android: '.tflite' asset, web: '.tflite' URL, labels, match, threshold: 0.5})`: a classifier only. `labels` names the outputs of a file that carries no names; without either a label has an empty `name` and its `index`.
+- `ObjectDetector({apple: '.mlmodel' or '.mlpackage.tar' asset, android: '.tflite' asset, labels (required, non-empty), threshold: 0.35, most: 100, readWindow, every: 200 ms})`: `CameraObject(label, index, confidence, bounds)` per frame, empty frames too, no presence; `of(detector)` has `objects`, `took`, `unit` (`ProcessingUnit.neural/graphics/processor`). The state does not notify for a frame: listen to `ObjectsSeen`. Not on the web. Model form: one RGB input; first output `1, N, 6+` as `x1, y1, x2, y2, score, class` in input pixels, duplicates removed.
+- `SignalDetector({side: 160, every: 100 ms})`: `CameraSignals(sharpness, brightness, motion: CameraMotion(sideways, up, scale, confidence) with move(rect), gravity?, lensAngle?, frames)`; limits `CameraSignals.darkLimit`, `.blurLimit`, `.fastLimit`. Not on the web.
+- Heat: at `serious` object detectors run at most twice a second, at `critical` once, back after 30 s; without heat reports half as often once the median run doubles.
 - `FrameSampler({every: 1 s, maxSide: 720, quality: 70})`: without one no frame reaches Dart.
 - `AutoCapture({on: detector, hold: 1 s, crop, maxSide, quality, flash, mirror})`, off unless given.
 - `setDetectors(list)` changes them without a restart; `mute(detector, muted: true)`. Detectors are told apart by identity.
@@ -49,13 +52,13 @@ Future<void> takePhoto(BuildContext context) async {
 ## Testing API
 
 - `Camera.fake({supported, permission, microphone, openingTime})` returns a `FakeCamera` until `Camera.unfake()`.
-- Play with `seeCode`, `seeCodes`, `seeLabels`, `seeFood`, `seeClasses`, `seeNothing`, `sendFrame`, `interrupt`, `endInterruption`, `setIssue`, `turn`, `setStored`; set `permission`, `cameras`, `abilities`, `pictureSize`, `openFailure`, `captureFailure`, `photo`, `video`.
+- Play with `seeCode`, `seeCodes`, `seeLabels`, `seeFood`, `seeClasses`, `seeObjects`, `seeSignals`, `setHeat`, `seeNothing`, `sendFrame`, `interrupt`, `endInterruption`, `setIssue`, `turn`, `setStored`; set `permission`, `cameras`, `abilities`, `pictureSize`, `openFailure`, `captureFailure`, `photo`, `video`.
 - Assert with `assertOpen`, `assertClosed`, `assertCaptured`, `assertNothingCaptured`; read `isOpen`, `isRecording`, `lens`, `timesOpened`, `captures`. Use `testWidgets` and `pump`.
 
 ## Platforms
 
 - Android 7.0 (API 24), iOS 15.0, macOS 12.0 and browsers over HTTPS or `localhost`. tvOS, Windows and Linux are not supported.
-- Android ML Kit switches in `android/gradle.properties`, all off by default: `magic_camera.codes=true` for `CodeDetector`, `magic_camera.labels=true` for `LabelDetector`, `magic_camera.model=true` for `ModelDetector`. Off means `DetectorIssue.missingLibrary`.
+- Android ML Kit switches in `android/gradle.properties`, all off by default: `magic_camera.codes=true` for `CodeDetector`, `magic_camera.labels=true` for `LabelDetector`, `magic_camera.model=true` for `ModelDetector`, `magic_camera.objects=true` for `ObjectDetector` (LiteRT). Off means `DetectorIssue.missingLibrary`.
 - Apple uses Vision and Core ML only; nothing extra ships.
 - Web: codes work without set-up (`BarcodeDetector`, else a bundled `zxing-wasm`); labels and own model need `dart run magic:dowel camera:web-vision`, after `dart run magic:dowel install` and `plugin:install magic_camera`. No photo flash on the web.
 - Permissions: `CAMERA` merged in, `ACCESS_NETWORK_STATE` from CameraX, `INTERNET` from ML Kit once a switch is on. The package never declares `RECORD_AUDIO`.
@@ -76,7 +79,7 @@ Future<void> takePhoto(BuildContext context) async {
 
 - [Installation](https://anilcancakir.com/magic/docs/camera/getting-started/installation.md): install, requirements, strings, entitlement, web and sound.
 - [Session](https://anilcancakir.com/magic/docs/camera/basics/session.md): open, state, lifecycle, controls, photos, video, permissions.
-- [Detectors](https://anilcancakir.com/magic/docs/camera/basics/detectors.md): codes, labels, models, frames, automatic photo, stored photos, issues.
+- [Detectors](https://anilcancakir.com/magic/docs/camera/basics/detectors.md): codes, labels, models, objects, signals, heat, frames, automatic photo, stored photos, issues.
 - [Screen](https://anilcancakir.com/magic/docs/camera/basics/screen.md): `CameraPage`, slots, style, texts, view, frame, windows.
 - [Testing](https://anilcancakir.com/magic/docs/camera/guides/testing.md): `Camera.fake`.
 - [Platforms](https://anilcancakir.com/magic/docs/camera/guides/platforms.md): support, sizes, libraries, permissions, web.

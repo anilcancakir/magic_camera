@@ -18,14 +18,17 @@ What Android, iOS, macOS and the web do and do not do, the picture sizes, the pe
 | Versions | 7.0 (API 24)+ | 15.0+ | 12.0+ | HTTPS or `localhost` |
 | Codes | ML Kit | Vision | Vision | `BarcodeDetector` or `zxing-wasm` |
 | Labels | ML Kit | Vision | Vision | MediaPipe |
-| Own model | `.tflite` | `.mlmodel` | `.mlmodel` | `.tflite` |
+| Own classifier | `.tflite` | `.mlmodel` | `.mlmodel` | `.tflite` |
+| Own detection model | LiteRT, `.tflite` | Core ML | Core ML | None |
+| Signals | Yes | Yes | No gravity or lens angle | None |
+| Heat | Android 10+ | Yes | Yes | None |
 | Torch, zoom, exposure, focus | Where the camera has them | Where the camera has them | No zoom or exposure | Where the browser offers them for the camera |
 | Photo flash | Where the camera has a flash unit | Where the camera has one | macOS 13+, where the camera has one | None |
 | Video | MP4, H.264 | MP4, H.264 | MP4, H.264 | MP4 or WebM, what the browser records |
 
 tvOS, Windows and Linux answer `Camera.isSupported` false, and a session there is `CameraUnavailable(unsupportedPlatform)`. A detector that has no way to run on a platform says so in its issue: "not supported" is never "nothing there".
 
-An own model is a classifier of the whole picture, not an object detector.
+A `ModelDetector` is a classifier of the whole picture; an `ObjectDetector` gives places, see [Detectors](../basics/detectors.md#objects).
 
 <a name="sizes"></a>
 ## Sizes
@@ -46,13 +49,14 @@ On the web the photo is a frame of the picture. `maxSide` of `capture` scales a 
 <a name="android"></a>
 ## Android
 
-ML Kit is optional and switched per app in `android/gradle.properties`:
+ML Kit and LiteRT are optional and switched per app in `android/gradle.properties`:
 
 | Property | Default | Brings |
 |:---------|:--------|:-------|
 | `magic_camera.codes` | `false` | `CodeDetector` |
 | `magic_camera.labels` | `false` | `LabelDetector` |
 | `magic_camera.model` | `false` | `ModelDetector` |
+| `magic_camera.objects` | `false` | `ObjectDetector` (LiteRT, on the graphics chip or the processor) |
 
 A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone.
 
@@ -69,7 +73,8 @@ Vision, Core ML and AVFoundation are the system's: nothing extra ships with the 
 
 - A Mac has no zoom or exposure control. Its built-in camera is listed as `front`, so its preview is mirrored; the photo is not.
 - On iPad, multitasking camera access is enabled where the system supports it (iOS 16+), else the session is `CameraInterrupted(multitasking)`.
-- An own `.mlmodel` is compiled once on the device and cached by its content.
+- An own `.mlmodel` or `.mlpackage.tar` is compiled once on the device and cached by its content.
+- Gravity comes from Core Motion's device motion, which needs no `NSMotionUsageDescription`.
 
 <a name="web"></a>
 ## Web

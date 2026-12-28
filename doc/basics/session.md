@@ -41,7 +41,7 @@ A session shows nothing by itself: put a `CameraView` over it, see [Screen](scre
 
 | Member | Returns | Meaning |
 |:-------|:--------|:--------|
-| `CameraSession({detect, lens, cameraId, resolution, video, audio, autoCapture, cropWindow, followLifecycle})` | `CameraSession` | Nothing opens yet. |
+| `CameraSession({detect, lens, cameraId, resolution, video, audio, autoCapture, cropWindow, followLifecycle, slowWhenHot})` | `CameraSession` | Nothing opens yet. |
 | `start()`, `stop()`, `dispose()` | `Future<void>` | Opens, closes, closes for good. |
 | `state` | `ValueListenable<CameraState>` | How it stands now. |
 | `events` | `Stream<CameraEvent>` | Everything that happens, repeats included. |
@@ -92,7 +92,8 @@ String explain(CameraSession session) => switch (session.state.value.phase) {
 |:------|:-----|
 | `PhaseChanged(phase)` | The phase changed |
 | `CameraResumable()` | What took the camera away is gone |
-| `CodeEntered`, `CodeLeft`, `LabelAppeared`, `LabelLeft`, `FrameSampled`, `DetectorIssueChanged` | From the [detectors](detectors.md) |
+| `CodeEntered`, `CodeLeft`, `LabelAppeared`, `LabelLeft`, `ObjectsSeen`, `SignalsRead`, `FrameSampled`, `DetectorIssueChanged` | From the [detectors](detectors.md) |
+| `HeatChanged(heat)` | The device is warmer or cooler, see [Heat](detectors.md#heat) |
 | `AutoCaptured(file)`, `AutoCaptureFailed(error)` | The automatic photo |
 | `RecordingStarted`, `RecordingFinished(file)`, `RecordingInterrupted(file)` | A video. The file of an interrupted one is null when nothing playable was left |
 

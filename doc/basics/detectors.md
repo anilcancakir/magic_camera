@@ -1,12 +1,16 @@
 # Detectors
 
-A detector is something a session looks for while the picture runs: bar codes, labels such as food, your own model, or the frames themselves.
+A detector is something a session looks for while the picture runs: bar codes, labels such as food, your own classifier or detection model, how sharp and how moved the picture is, or the frames themselves.
 
 - [Basic Usage](#basic-usage)
 - [Quick Reference](#quick-reference)
 - [Codes](#codes)
 - [Labels](#labels)
 - [Your Own Model](#your-own-model)
+- [Objects](#objects)
+- [The Model File](#the-model-file)
+- [Signals](#signals)
+- [Heat](#heat)
 - [Frames](#frames)
 - [Automatic Photo](#automatic-photo)
 - [Change and Mute](#change-and-mute)
@@ -43,9 +47,11 @@ A detector holds settings only, and a session tells two apart by identity: keep 
 | `CodeDetector` | Bar codes and QR codes | all formats, `leaveAfter` 900 ms, `every` 100 ms |
 | `LabelDetector`, `LabelDetector.food()` | The platform's classifier | `appearAfter` 300 ms, `leaveAfter` 600 ms, `every` 200 ms |
 | `ModelDetector` | Your classifier model | `threshold` 0.5, same times as labels |
+| `ObjectDetector` | Things and their places, with your detection model. Not on the web | `threshold` 0.35, `most` 100, `every` 200 ms |
+| `SignalDetector` | Sharpness, brightness, motion, gravity, lens angle. Not on the web | `side` 160, `every` 100 ms |
 | `FrameSampler` | Nothing: hands you JPEG frames | `every` 1 s, `maxSide` 720, `quality` 70 |
 
-`every` is the shortest time between two analysed frames. A slower device takes longer; frames are dropped, never queued. `state.value.of(detector)` gives `issue`, `isMuted`, `codes`, `label` and `isPresent`.
+`every` is the shortest time between two analysed frames. A slower device takes longer; frames are dropped, never queued. `state.value.of(detector)` gives `issue`, `isMuted`, `codes`, `label`, `isPresent`, `objects`, `took`, `unit` and `signals`.
 
 <a name="codes"></a>
 ## Codes
@@ -106,9 +112,102 @@ const ModelDetector ripe = ModelDetector(
 );
 ```
 
-A `ModelDetector` is a classifier of the whole picture, not an object detector. `apple` is the asset key of an `.mlmodel`, `android` the asset key of a `.tflite`, and `web` the URL of a `.tflite`, resolved from where the app starts (Flutter serves an asset at `assets/<key>`). A platform without a file does not run and says `unsupportedPlatform`. `labels` names the outputs of a file that carries no names, in their order; without either a label has an empty `name` and its `index`. `match` limits which classes count: a model with a class for "none of it" needs it. The strongest matched class at or above `threshold` is the label.
+A `ModelDetector` is a classifier of the whole picture; for places use an [`ObjectDetector`](#objects). `apple` is the asset key of an `.mlmodel`, `android` the asset key of a `.tflite`, and `web` the URL of a `.tflite`, resolved from where the app starts (Flutter serves an asset at `assets/<key>`). A platform without a file does not run and says `unsupportedPlatform`. `labels` names the outputs of a file that carries no names, in their order; without either a label has an empty `name` and its `index`. `match` limits which classes count: a model with a class for "none of it" needs it. The strongest matched class at or above `threshold` is the label.
 
 The model is loaded at `start`. A file that is missing or does not load answers `modelFailed` and is tried again at the next start only. Apple compiles the model once and keeps it, keyed by its content. On Android a model needs `magic_camera.model=true`, on the web the [web set-up](../getting-started/installation.md#web).
+
+<a name="objects"></a>
+## Objects
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const ObjectDetector things = ObjectDetector(
+  apple: 'assets/things.mlpackage.tar',
+  android: 'assets/things.tflite',
+  labels: <String>['cup', 'plate'],
+);
+
+Future<CameraSession> watch(void Function(List<CameraObject> objects) seen) async {
+  final CameraSession session = CameraSession(detect: <CameraDetector>[things]);
+  session.events.listen((CameraEvent event) {
+    if (event is ObjectsSeen) seen(event.objects);
+  });
+  await session.start();
+
+  return session;
+}
+```
+
+A `CameraObject` has `label`, `index`, `confidence` and `bounds`, from 0 to 1 in the upright, unmirrored picture, as a code's. A `CameraViewport` turns it into a place in the view.
+
+- `ObjectsSeen(detector, objects, took, unit)` arrives for every analysed frame, empty ones too. There is no presence: nothing enters or leaves.
+- `state.value.of(things).objects` holds the last frame. The state does **not** notify its listeners for a frame, so that nothing rebuilds which does not ask: listen to the events.
+- `labels` names the model's classes in order, at least one; a class past the end has an empty `label`. Objects under `threshold` are left out, and the `most` surest are kept.
+- With `readWindow`, only an object whose centre is inside counts, see [Screen](screen.md#windows).
+- `took` is how long the model ran, `unit` what it was asked to run on: `neural`, `graphics` or `processor`. Core ML may still place single operations elsewhere.
+- One frame is in flight; a busy model drops frames, it never queues them.
+
+`apple` or `android` is enough; a platform without a file, and the web, say `unsupportedPlatform`. On Android it needs `magic_camera.objects=true`, see [Installation](../getting-started/installation.md#android). `Camera.read` finds the objects of a stored photo.
+
+<a name="the-model-file"></a>
+## The Model File
+
+The same model form on both platforms:
+
+| | |
+|:--|:--|
+| Input | One RGB picture. Apple: an image input. Android: one `float32` tensor from 0 to 1, `1,3,H,W` or `1,H,W,3`. The size comes from the file, square or not |
+| Output | The first output with 3 axes and at least 6 columns, `1, N, 6 or more`: `x1, y1, x2, y2, score, class index`, in pixels of the input, duplicates already removed. `float32`, on Apple also `float16`. Further columns and outputs are ignored |
+| Android file | `.tflite` |
+| Apple file | `.mlmodel`, or a `.mlpackage` in one `.mlpackage.tar` |
+
+This is what an end-to-end export of YOLO26 and YOLOE-26 by Ultralytics gives. On Android the output must be `float32`: an export with `float16` weights keeps it so, one with `float16` tensors does not load.
+
+A `.mlpackage` is a folder, which an asset cannot be. Pack it as a plain ustar archive that holds the folder:
+
+```bash
+COPYFILE_DISABLE=1 tar --format ustar -cf things.mlpackage.tar things.mlpackage
+```
+
+The package scales the frame into the input without changing its proportions, fills the rest with grey (114) and maps the boxes back. Rows under 0.05 and boxes that cover a surer one by more than 0.7 are dropped, across classes.
+
+A model is loaded at `start` and tried with one picture on each processor until one runs it: all units, then graphics, then the processor on Apple; graphics, then the processor on Android. One that runs nowhere, a damaged file, the other platform's file or a wrong output answers `modelFailed`, and the camera goes on. A model that starts to fail later moves to the next processor once. Apple compiles it once, keyed by its content; Android keeps it loaded until the process ends.
+
+<a name="signals"></a>
+## Signals
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const SignalDetector signals = SignalDetector();
+
+bool isWorthReading(CameraSignals now) =>
+    now.brightness >= CameraSignals.darkLimit &&
+    now.sharpness >= CameraSignals.blurLimit &&
+    now.motion.sideways.abs() <= CameraSignals.fastLimit &&
+    now.motion.up.abs() <= CameraSignals.fastLimit;
+```
+
+Each analysed frame arrives as `SignalsRead(detector, signals)`, and `state.value.of(signals).signals` holds the last, again without a notification.
+
+| `CameraSignals` | Meaning |
+|:----------------|:--------|
+| `brightness` | 0 to 1, the mean. Under `darkLimit` (0.12) the lens is covered or the room unlit |
+| `sharpness` | 0 to 1, how much of the fine detail a blur would take away. Under `blurLimit` (0.4, at a `side` of 160) it is blurred. Judge it only above the dark limit: noise looks like detail |
+| `motion` | How the content moved since the last analysed frame: `sideways` (right) and `up` as shares of the picture, `scale` (1 is none), `confidence` 0 to 1. `motion.move(bounds)` carries a box along |
+| `gravity` | Unit vector in the picture's axes: x right, y down, z into the picture. Null without a sensor, as on a Mac |
+| `lensAngle` | Degrees across the picture's width at the current zoom, null on a Mac |
+| `frames` | Frames the camera delivered since it opened |
+
+`fastLimit` (0.08) is for `every` of 100 ms. A motion larger than about a tenth of the picture between two frames is not found: `confidence` is 0 then. All of it is read from a grey copy with a long side of `side` pixels; a larger one costs more time and reads a lower sharpness. No permission is asked: the device's motion needs none.
+
+<a name="heat"></a>
+## Heat
+
+`state.value.heat` is `normal`, `light`, `serious` or `critical`, and `HeatChanged(heat)` says when it changes. It comes from `ProcessInfo.thermalState` on Apple and from the thermal status of Android 10+ (with its headroom from Android 11); older Android and the web tell none.
+
+A warm device runs every `ObjectDetector` less often: at most twice a second at `serious`, once at `critical`, and back only after 30 seconds of less heat. Where no heat is told, it runs half as often once the median run of 10 seconds takes twice that of the first 10. The interval changes without loading the model again. `CameraSession(slowWhenHot: false)` switches the rule off.
 
 <a name="frames"></a>
 ## Frames
@@ -176,7 +275,7 @@ Future<String?> codeOf(MagicFile photo) async {
 | `DetectorIssue` | Meaning |
 |:----------------|:--------|
 | `unsupportedPlatform` | There is no such detector here, or it has no rule or file for this platform |
-| `missingLibrary` | The app was built without the ML Kit library, or the web set-up is missing |
+| `missingLibrary` | The app was built without the ML Kit or LiteRT library, or the web set-up is missing |
 | `modelFailed` | The model could not be loaded |
 | `pausedWhileRecording` | The device cannot analyse and record at once. It comes back by itself |
 
@@ -187,6 +286,7 @@ A detector with an issue is not one that sees nothing. Read `state.value.of(dete
 
 | Mistake | Fix |
 |:--------|:----|
+| Waiting for the state to notify about objects or signals | It does not: listen to `ObjectsSeen` and `SignalsRead` |
 | Creating a detector in `build` and reading its status | A new object is a new detector: keep one in a field |
 | Reading an empty `codes` as "no code" while `issue` is set | Check `issue` first |
 | Waiting for a detector before letting the person take a photo | It is a hint; offer the shutter anyway |

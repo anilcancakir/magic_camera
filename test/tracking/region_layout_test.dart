@@ -67,7 +67,10 @@ void main() {
         expect(meets(plateOf(plate), thing), isFalse);
       }
     }
-    expect(meets(plateOf(layout.plates[0]), plateOf(layout.plates[1])), isFalse);
+    expect(
+      meets(plateOf(layout.plates[0]), plateOf(layout.plates[1])),
+      isFalse,
+    );
   });
 
   test('a thing that fills the part gets its plate above it', () {

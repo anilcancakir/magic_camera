@@ -13,8 +13,11 @@ void main() {
 
   setUp(() => book = ViewBook());
 
-  ViewOrders see(int second, Map<int, Sighting> seen) =>
-      book.see(seen: seen, frameSize: _frame, at: Duration(seconds: second));
+  ViewOrders see(int second, Map<int, Sighting> seen) => book.see(
+    seen: seen,
+    frameSize: _frame,
+    at: Duration(seconds: second),
+  );
 
   List<double> widths(int id) => <double>[
     for (final (_, Sighting one) in book.viewsOf(id)) one.box.width,
@@ -131,7 +134,10 @@ void main() {
 
       expect(book.release(1), hasLength(1));
       expect(book.viewsOf(1), isEmpty);
-      expect(see(2, <int, Sighting>{1: const Sighting(_large, 1)}).keep, isNull);
+      expect(
+        see(2, <int, Sighting>{1: const Sighting(_large, 1)}).keep,
+        isNull,
+      );
     });
 
     test('joined tracks share their three best', () {

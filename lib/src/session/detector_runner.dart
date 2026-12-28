@@ -106,7 +106,7 @@ class DetectorRunner {
     final List<CameraEvent> happened = follower == null
         ? const <CameraEvent>[]
         : scripted != null
-        ? follower.play(scripted)
+        ? follower.play(scripted, at: reading.at ?? Duration.zero)
         : reading.link != null
         ? follower.hear(reading, mayStart: mayStart, isInside: isInside)
         : const <CameraEvent>[];

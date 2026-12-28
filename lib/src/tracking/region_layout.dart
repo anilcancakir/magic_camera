@@ -80,12 +80,16 @@ class RegionLayout {
     final int dot = max(2, (long / 300).round());
     final List<PixelRect> things = <PixelRect>[
       for (final TrackBox box in boxes)
-        _inside((
-          left: ((box.left - area.left) / area.width * width).floor(),
-          top: ((box.top - area.top) / area.height * height).floor(),
-          right: ((box.right - area.left) / area.width * width).ceil(),
-          bottom: ((box.bottom - area.top) / area.height * height).ceil(),
-        ), width, height),
+        _inside(
+          (
+            left: ((box.left - area.left) / area.width * width).floor(),
+            top: ((box.top - area.top) / area.height * height).floor(),
+            right: ((box.right - area.left) / area.width * width).ceil(),
+            bottom: ((box.bottom - area.top) / area.height * height).ceil(),
+          ),
+          width,
+          height,
+        ),
     ];
     final List<Plate> plates = <Plate>[];
     final List<PixelRect> placed = <PixelRect>[];

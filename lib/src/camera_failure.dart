@@ -21,6 +21,9 @@ enum CameraFailure {
   /// The camera is still doing the last thing it was asked.
   busy,
 
+  /// The app was built without the library that this needs.
+  missingLibrary,
+
   /// Anything else; [CameraException.message] has the platform's own words.
   failed,
 }

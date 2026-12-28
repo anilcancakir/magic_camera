@@ -2,6 +2,20 @@ import 'package:flutter/widgets.dart';
 
 import 'camera_device.dart';
 
+/// The size of the frames that are analysed, and that the pictures of tracks
+/// are cut from, by their shorter side. The camera gives the next smaller one
+/// where it can not give this beside the preview.
+enum CameraAnalysis {
+  /// What [CameraResolution] alone asks for.
+  standard,
+
+  /// About 1080 pixels.
+  fullHd,
+
+  /// About 2160 pixels.
+  ultraHd,
+}
+
 /// What the open camera can do. Everything is off while none is open.
 @immutable
 class CameraAbilities {
@@ -64,6 +78,7 @@ class CameraPicture {
     this.quarterTurns = 0,
     this.mirrored = false,
     this.abilities = const CameraAbilities(),
+    this.analysisSize,
   });
 
   /// The upright picture, in pixels.
@@ -85,6 +100,11 @@ class CameraPicture {
 
   final CameraAbilities abilities;
 
+  /// The upright frames that are analysed, in pixels, which the camera may give
+  /// smaller than [CameraAnalysis] asked for. Null where the platform does not
+  /// say, as in a browser.
+  final Size? analysisSize;
+
   CameraPicture copyWith({
     Size? size,
     int? quarterTurns,
@@ -98,5 +118,6 @@ class CameraPicture {
     quarterTurns: quarterTurns ?? this.quarterTurns,
     mirrored: mirrored ?? this.mirrored,
     abilities: abilities ?? this.abilities,
+    analysisSize: analysisSize,
   );
 }

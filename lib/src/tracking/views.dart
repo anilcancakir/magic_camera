@@ -129,7 +129,8 @@ class ViewBook {
   /// The most whole frames that are held at once.
   final int mostFrames;
 
-  int _lastPicture = 0;
+  /// Of every book in the process: the native half holds one set of pictures.
+  static int _lastPicture = 0;
   final Map<int, KeptPicture> _pictures = <int, KeptPicture>{};
 
   /// By track, the best first.
@@ -240,6 +241,14 @@ class ViewBook {
     return _dropUnused();
   }
 
+  /// The picture [id] is not held after all.
+  void lose(int id) {
+    _pictures.remove(id);
+    for (final List<_View> views in _views.values) {
+      views.removeWhere((_View view) => view.picture == id);
+    }
+  }
+
   /// Forgets everything, and answers every picture that was held.
   List<int> clear() {
     final List<int> all = _pictures.keys.toList();
@@ -345,7 +354,9 @@ class ViewBook {
       int alone = 0;
       double sum = 0;
       for (final List<_View> views in _views.values) {
-        final Iterable<_View> here = views.where((v) => v.picture == picture.id);
+        final Iterable<_View> here = views.where(
+          (v) => v.picture == picture.id,
+        );
         if (here.isEmpty) continue;
 
         sum += here.first.score;
@@ -398,11 +409,7 @@ class ViewBook {
       for (final MapEntry<int, double> one in alone.entries)
         _cut(
           victim,
-          _around(
-            <TrackBox>[victim.on[one.key]!.box],
-            _cutMargin,
-            victim.area,
-          ),
+          _around(<TrackBox>[victim.on[one.key]!.box], _cutMargin, victim.area),
           _cutSide,
           <int, double>{one.key: one.value},
         ),
@@ -458,8 +465,11 @@ class ViewBook {
 
   /// The box around [boxes] with [margin] of its size on each side, inside
   /// [limit].
-  static TrackBox _around(List<TrackBox> boxes, double margin, TrackBox limit) =>
-      boxes.reduce((a, b) => a.union(b)).grown(margin).within(limit);
+  static TrackBox _around(
+    List<TrackBox> boxes,
+    double margin,
+    TrackBox limit,
+  ) => boxes.reduce((a, b) => a.union(b)).grown(margin).within(limit);
 
   /// The fewest pictures that show all of [asked]. Among equally few, the one
   /// found first, which looks at the best pictures first.

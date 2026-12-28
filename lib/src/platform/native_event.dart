@@ -90,7 +90,9 @@ class NativeLink {
     required this.took,
     this.links = const <int, Float32List>{},
     this.dropped,
-  });
+    Size? fullSize,
+    this.sharpness,
+  }) : fullSize = fullSize ?? size;
 
   /// The key frame that is not kept any more from this one on, null for none.
   final int? dropped;
@@ -106,6 +108,13 @@ class NativeLink {
 
   /// How long reading and linking took.
   final Duration took;
+
+  /// The upright picture in pixels at the scale of the frame that is held.
+  final Size fullSize;
+
+  /// Of each object's box alone, as `CameraSignals.sharpness`, in the order of
+  /// the objects.
+  final Float32List? sharpness;
 
   /// From an earlier frame, by its number, to this one: x, y there and x, y
   /// here for every point.

@@ -10,6 +10,7 @@ import 'package:web/web.dart' as web;
 import '../camera_device.dart';
 import '../camera_failure.dart';
 import '../camera_picture.dart';
+import '../detectors/camera_result.dart';
 import '../session/camera_phase.dart';
 import '../web/browser.dart';
 import '../web/frame_reader.dart';
@@ -168,6 +169,15 @@ class WebCameraPlatform implements CameraPlatform {
   /// No detector follows in a browser.
   @override
   Future<void> pin(int id, int follow, List<int> frames) async {}
+
+  @override
+  Future<bool> keep(KeepRequest request) async => false;
+
+  @override
+  Future<Uint8List?> render(RenderRequest request) async => null;
+
+  @override
+  Future<List<CameraTextLine>?> readText(TextRequest request) async => null;
 
   @override
   Future<void> set(

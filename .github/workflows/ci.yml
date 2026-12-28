@@ -93,6 +93,24 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Replay a movie through the linking and the id rules
+        if: matrix.platform == 'macos'
+        env:
+          SOURCES: darwin/magic_camera/Sources/magic_camera
+        run: |
+          swiftc -O -swift-version 5 "$SOURCES/Signals.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" tool/replay/main.swift -o "$RUNNER_TEMP/links"
+          swiftc -swift-version 5 tool/replay/fixture/main.swift -o "$RUNNER_TEMP/fixture"
+          "$RUNNER_TEMP/fixture" test/fixtures/links/wall.pgm "$RUNNER_TEMP"
+          "$RUNNER_TEMP/links" "$RUNNER_TEMP/movie.mp4" "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/links.json"
+          flutter pub get
+          dart tool/replay/replay.dart "$RUNNER_TEMP/detections.json" "$RUNNER_TEMP/links.json" "$RUNNER_TEMP/ids.json"
+          python3 -c '
+          import json, sys
+          frames = json.load(open(sys.argv[1]))["frames"]
+          ids = [sorted(box["id"] for box in frame if box["confirmed"]) for frame in frames]
+          assert len(ids) == 12 and all(one == ids[0] and len(one) == 2 for one in ids), ids
+          ' "$RUNNER_TEMP/ids.json"
+
       - name: Create an app that uses the package
         env:
           PLATFORM: ${{ matrix.platform }}

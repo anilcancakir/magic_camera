@@ -258,7 +258,7 @@ The code scanner, the classifiers and the text recogniser of Android are ML Kit 
 | `magic_camera.objects` | `false` | `ObjectDetector` with your `.tflite` (LiteRT) |
 | `magic_camera.text` | `false` | `CameraSession.readText`: Latin script |
 
-A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64.
+A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64. `magic_camera.text` alone added about 31 MB with all ABIs, 44.1 to 75.6 MB.
 
 ## Permissions
 

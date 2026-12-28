@@ -3,10 +3,12 @@ package com.anilcancakir.magic_camera
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Display
 import androidx.camera.lifecycle.ProcessCameraProvider
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -20,8 +22,10 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlin.math.min
 
 /**
  * Camera's Android half, on the `magic_camera` channel.
@@ -53,6 +57,9 @@ class MagicCameraPlugin :
 
     /** Apart from [work]: a model that loads would hold up the photos and videos of a session. */
     private val reads = singleThread("magic_camera reads")
+
+    /** Behind everything else: one text takes long, and nobody waits for it. */
+    private val texts = singleThread("magic_camera texts", Thread.MIN_PRIORITY)
 
     /** Its own too: a pin behind a stored photo would come after its frame was forgotten. */
     private val pins = singleThread("magic_camera pins")
@@ -97,6 +104,7 @@ class MagicCameraPlugin :
             "reset" ->
                 close {
                     FrameMemories.clear()
+                    Pictures.clear()
                     files.deleteUnfinished()
                     result.success(null)
                 }
@@ -128,6 +136,9 @@ class MagicCameraPlugin :
             "startRecording" -> startRecording(call, result)
             "stopRecording" -> sessionOf(call, result)?.stopRecording(result)
             "read" -> read(call, result)
+            "keep" -> keep(call, result)
+            "render" -> render(call, result)
+            "readText" -> readText(call, result)
             else -> result.notImplemented()
         }
     }
@@ -191,8 +202,10 @@ class MagicCameraPlugin :
                 resolution = Resolution.valueOf(call.argument<String>("resolution")!!.uppercase()),
                 detectors = call.detectors,
                 hasVideo = call.argument("video")!!,
+                analysis = Analysis.valueOf(call.argument<String>("analysis")!!.uppercase()),
             )
         val opening = Waiting(request, result)
+        if (call.argument<Boolean>("prepareText")!! && request.detectors.any { it.follow != null }) prepareText()
 
         // 1. One camera at a time.
         giveUpWaiting()
@@ -260,14 +273,8 @@ class MagicCameraPlugin :
         call: MethodCall,
         result: MethodChannel.Result,
     ) {
-        val crop =
-            call.argument<Map<String, Any?>>("crop")?.let {
-                val left = it.number("left")
-                val top = it.number("top")
-                Box(left, top, left + it.number("width"), top + it.number("height"))
-            }
         sessionOf(call, result)?.capture(
-            crop,
+            crop = call.argument<Map<String, Any?>>("crop")?.toBox(),
             maxSide = call.argument("maxSide"),
             quality = call.argument("quality")!!,
             flash = call.argument("flash")!!,
@@ -318,25 +325,143 @@ class MagicCameraPlugin :
     ): Map<String, Any?> {
         if (!spec.kind.isAvailable) return mapOf("detector" to spec.key, "reason" to "missingLibrary")
 
-        val reading =
-            try {
-                val answer = CompletableFuture<Reading>()
-                val readers = if (spec.kind == DetectorKind.OBJECTS) Readers.objects else Readers.shared
-                readers.use(spec, { readerOf(context, spec) }, { answer.complete(it) }) { reader, done ->
-                    reader.read(photo, done)
-                }
-                answer.get()
-            } catch (error: IOException) {
-                Reading.Failed(error)
-            } catch (error: RuntimeException) {
-                Reading.Failed(error)
-            }
-
-        return when (reading) {
+        return when (val reading = readingOf(photo, spec)) {
             is Reading.Failed -> mapOf("detector" to spec.key, "reason" to "modelFailed")
             else -> reading.toMap(spec.key) { it }
         }
     }
+
+    /** Waits for the reader, so it is not for the main thread. */
+    private fun readingOf(
+        photo: Picture,
+        spec: DetectorSpec,
+    ): Reading =
+        try {
+            val answer = CompletableFuture<Reading>()
+            val readers = if (spec.kind == DetectorKind.OBJECTS) Readers.objects else Readers.shared
+            readers.use(spec, { readerOf(context, spec) }, { answer.complete(it) }) { reader, done ->
+                reader.read(photo, done)
+            }
+            answer.get()
+        } catch (error: IOException) {
+            Reading.Failed(error)
+        } catch (error: RuntimeException) {
+            Reading.Failed(error)
+        }
+
+    // ---------------------------------------------------------------------------
+    // Kept pictures
+    // ---------------------------------------------------------------------------
+
+    private fun keep(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val frame = call.argument<Number>("frame")?.toLong()
+        val number = call.argument<Number>("as")?.toLong()
+        val drop = call.argument<List<Number>>("drop")!!.map { it.toLong() }
+        val cuts =
+            call.argument<List<Map<String, Any?>>>("crops")!!.map {
+                Cut(
+                    from = (it["from"] as Number).toLong(),
+                    number = (it["as"] as Number).toLong(),
+                    area = (it["area"] as Map<*, *>).toBox(),
+                    maxSide = (it["maxSide"] as Number).toInt(),
+                )
+            }
+        Pictures.queue.execute {
+            val isKept = Pictures.store.keep(frame, number, cuts, drop)
+            main.execute { result.success(isKept) }
+        }
+    }
+
+    private fun render(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val request =
+            RenderRequest(
+                picture = call.argument<Number>("picture")!!.toLong(),
+                area = call.argument<Map<String, Any?>>("area")!!.toBox(),
+                width = call.argument("width")!!,
+                height = call.argument("height")!!,
+                pad = call.argument("pad")!!,
+                quality = call.argument("quality")!!,
+                line = call.argument("line")!!,
+                outlines = call.argument("outlines")!!,
+                plates = call.argument("plates")!!,
+            )
+        Pictures.queue.execute {
+            try {
+                val jpeg = Pictures.render(request)
+                main.execute { result.success(jpeg) }
+            } catch (error: IOException) {
+                main.execute { result.error("failed", "The picture could not be drawn: ${error.message}", null) }
+            } catch (error: OutOfMemoryError) {
+                main.execute { result.error("failed", "The picture could not be drawn: ${error.message}", null) }
+            }
+        }
+    }
+
+    /** ML Kit's recogniser takes neither expected words nor languages, so `words` and `languages` are not read. */
+    private fun readText(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        if (!DetectorKind.TEXT.isAvailable) {
+            return result.error("missingLibrary", "The app was built without magic_camera.text.", null)
+        }
+
+        val number = call.argument<Number>("picture")!!.toLong()
+        val area = call.argument<Map<String, Any?>>("area")!!.toBox()
+        Pictures.queue.execute {
+            val picture = Pictures.store[number]
+            if (picture == null) {
+                main.execute { result.success(null) }
+            } else {
+                texts.execute { readText(picture, area, result) }
+            }
+        }
+    }
+
+    private fun readText(
+        picture: KeptPicture,
+        area: Box,
+        result: MethodChannel.Result,
+    ) {
+        val reading =
+            try {
+                val part = picture.decode(area).cut(Box.WHOLE, picture.turns, null, picture.isMirrored)
+                // ML Kit refuses a smaller picture, on which no letter can be read either.
+                if (min(part.width, part.height) < LEAST_TEXT_SIDE) {
+                    Reading.Text(emptyList())
+                } else {
+                    readingOf(Picture.Photo(part), TEXT)
+                }
+            } catch (error: IOException) {
+                Reading.Failed(error)
+            } catch (error: OutOfMemoryError) {
+                Reading.Failed(IOException(error))
+            }
+        main.execute {
+            when (reading) {
+                is Reading.Text -> result.success(reading.lines.map { it.toMap() })
+                is Reading.Failed -> result.error("failed", "The text could not be read: ${reading.cause}", null)
+                else -> error("The text recogniser reads text.")
+            }
+        }
+    }
+
+    /** Has the recogniser load with a blank picture, as its first read takes long. */
+    private fun prepareText() =
+        texts.execute {
+            if (!DetectorKind.TEXT.isAvailable) return@execute
+
+            val blank = Bitmap.createBitmap(LEAST_TEXT_SIDE, LEAST_TEXT_SIDE, Bitmap.Config.ARGB_8888)
+            val reading = readingOf(Picture.Photo(blank), TEXT)
+            // Nobody waits for this one. The first real read tries again and says so.
+            if (reading is Reading.Failed) Log.w("magic_camera", "The text recogniser is not ready.", reading.cause)
+        }
 
     // ---------------------------------------------------------------------------
     // The activity
@@ -395,8 +520,48 @@ class MagicCameraPlugin :
     }
 }
 
-/** Runs one task after the other. Its thread ends by itself, so nothing has to shut it down. */
-internal fun singleThread(name: String): Executor =
-    ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue(), { Thread(it, name) }).apply {
+/** ML Kit reads no picture with a shorter side. */
+private const val LEAST_TEXT_SIDE = 32
+
+private val TEXT =
+    DetectorSpec(
+        key = "text",
+        kind = DetectorKind.TEXT,
+        everyMs = 0,
+        formats = null,
+        asset = null,
+        maxSide = null,
+        quality = null,
+    )
+
+private fun Map<*, *>.toBox(): Box {
+    val left = number("left")
+    val top = number("top")
+
+    return Box(left, top, left + number("width"), top + number("height"))
+}
+
+private fun TextLine.toMap(): Map<String, Any?> =
+    mapOf(
+        "text" to text,
+        "left" to bounds.left,
+        "top" to bounds.top,
+        "width" to bounds.width,
+        "height" to bounds.height,
+        "confidence" to confidence,
+    )
+
+/**
+ * Runs one task after the other, on a thread of [priority]. It ends by itself, so nothing has to
+ * shut it down.
+ */
+internal fun singleThread(
+    name: String,
+    priority: Int = Thread.NORM_PRIORITY,
+): Executor {
+    val threads = ThreadFactory { task -> Thread(task, name).also { it.priority = priority } }
+
+    return ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue(), threads).apply {
         allowCoreThreadTimeOut(true)
     }
+}

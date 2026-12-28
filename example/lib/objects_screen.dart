@@ -16,6 +16,7 @@ const ObjectDetector _objects = ObjectDetector(
   apple: _appleModel,
   android: _androidModel,
   labels: <String>['object'],
+  follow: true,
   every: Duration(milliseconds: 200),
 );
 const SignalDetector _signals = SignalDetector(
@@ -25,7 +26,7 @@ const SignalDetector _signals = SignalDetector(
 
 const Duration _take = Duration(minutes: 3);
 
-/// Draws what the object detector finds, moved along with the picture, and
+/// Frames every thing the object detector finds under the id it keeps, and
 /// measures a phone over three minutes.
 class ObjectsScreen extends StatefulWidget {
   const ObjectsScreen({super.key});
@@ -38,7 +39,6 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
   final CameraSession _session = CameraSession(
     detect: <CameraDetector>[_objects, _signals],
   );
-  final _Boxes _boxes = _Boxes();
   late final StreamSubscription<CameraEvent> _events;
 
   String? get _model => switch (defaultTargetPlatform) {
@@ -76,20 +76,15 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     _measurement?.cancel();
     unawaited(_events.cancel());
     unawaited(_session.dispose());
-    _boxes.dispose();
     super.dispose();
   }
 
   void _hear(CameraEvent event) {
     switch (event) {
       case ObjectsSeen():
-        _boxes.show(<Rect>[
-          for (final CameraObject object in event.objects) object.bounds,
-        ]);
         _measurement?.ran(event);
       case SignalsRead(:final CameraSignals signals):
         _frames = signals.frames;
-        _boxes.move(signals.motion);
         _measurement?.saw(signals.frames);
       case HeatChanged(:final CameraHeat heat):
         _measurement?.heated(heat);
@@ -125,8 +120,17 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
   Future<void> _done(Map<String, Object?> numbers) async {
     final double? before = _measurement!.host.battery;
     final double? after = (await Camera.host()).battery;
+    if (!mounted) return;
+
+    await _session.joinTracks();
     final String line = jsonEncode(<String, Object?>{
       ...numbers,
+      // Since the screen opened, after the last joining.
+      'confirmedIds': _session.state.value
+          .of(_objects)
+          .tracks
+          .where((CameraTrack track) => track.isConfirmed)
+          .length,
       'batteryChange': before == null || after == null ? null : after - before,
     });
     debugPrint('MAGIC_CAMERA_MEASURE $line');
@@ -147,10 +151,12 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
           Expanded(
             child: CameraView(
               session: _session,
-              builder: (BuildContext context, CameraState state) => CustomPaint(
-                painter: _BoxPainter(_session, _boxes),
-                child: const SizedBox.expand(),
-              ),
+              builder: (BuildContext context, CameraState state) =>
+                  CameraTracks(
+                    session: _session,
+                    detector: _objects,
+                    builder: _frame,
+                  ),
             ),
           ),
           Container(
@@ -185,52 +191,32 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
     ),
   );
 
+  static Widget _frame(BuildContext context, CameraTrack track) =>
+      track.isConfirmed
+      ? DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(color: const Color(0xFF22C55E), width: 2),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: ColoredBox(
+              color: const Color(0xFF22C55E),
+              child: Text(
+                ' ${track.id} ',
+                style: const TextStyle(color: Color(0xFF000000), fontSize: 12),
+              ),
+            ),
+          ),
+        )
+      : const SizedBox.shrink();
+
   String get _status => switch (_hasModel) {
     null => 'Looking for the model.',
     false when _model == null => 'Objects need Android, iOS or macOS.',
     false => 'No model: put it at $_model, see the README of the example.',
     true => 'Model: $_model',
   };
-}
-
-/// The boxes to draw, in the measure of the picture.
-class _Boxes extends ChangeNotifier {
-  List<Rect> list = const <Rect>[];
-
-  void show(List<Rect> boxes) {
-    list = boxes;
-    notifyListeners();
-  }
-
-  void move(CameraMotion motion) {
-    if (motion.confidence == 0) return;
-
-    show(<Rect>[for (final Rect box in list) motion.move(box)]);
-  }
-}
-
-class _BoxPainter extends CustomPainter {
-  _BoxPainter(this.session, this.boxes) : super(repaint: boxes);
-
-  final CameraSession session;
-  final _Boxes boxes;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final CameraViewport? viewport = session.viewport;
-    if (viewport == null) return;
-
-    final Paint line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = const Color(0xFF22C55E);
-    for (final Rect box in boxes.list) {
-      canvas.drawRect(viewport.toView(box), line);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BoxPainter old) => old.session != session;
 }
 
 /// One take of [_take].
@@ -258,6 +244,7 @@ class _Measurement {
   late final Timer _end;
 
   final List<double> _took = <double>[];
+  final List<double> _linked = <double>[];
   final List<Duration> _runs = <Duration>[];
   final int _firstFrames;
   int _lastFrames;
@@ -271,6 +258,9 @@ class _Measurement {
 
   void ran(ObjectsSeen seen) {
     _took.add(seen.took.inMicroseconds / 1000);
+    if (seen.linked case final Duration linked) {
+      _linked.add(linked.inMicroseconds / 1000);
+    }
     _runs.add(_clock.elapsed);
     _unit = seen.unit.name;
   }
@@ -302,14 +292,17 @@ class _Measurement {
     final double seconds = _clock.elapsedMilliseconds / 1000;
     final Duration lastMinute = _clock.elapsed - const Duration(minutes: 1);
     _took.sort();
+    _linked.sort();
 
     onDone(<String, Object?>{
       'model': host.model,
       'system': host.system,
       'file': model.split('/').last,
       'unit': _unit,
-      'tookP50': _percentile(0.5),
-      'tookP95': _percentile(0.95),
+      'tookP50': _percentile(_took, 0.5),
+      'tookP95': _percentile(_took, 0.95),
+      'linkedP50': _percentile(_linked, 0.5),
+      'linkedP95': _percentile(_linked, 0.95),
       'detectionsPerSecond': _runs.length / seconds,
       'detectionsPerSecondLastMinute':
           _runs.where((Duration at) => at >= lastMinute).length / 60,
@@ -320,9 +313,10 @@ class _Measurement {
     });
   }
 
-  double? _percentile(double share) => _took.isEmpty
+  static double? _percentile(List<double> sorted, double share) =>
+      sorted.isEmpty
       ? null
-      : _took[min(_took.length - 1, (share * _took.length).floor())];
+      : sorted[min(sorted.length - 1, (share * sorted.length).floor())];
 }
 
 class _Button extends StatelessWidget {

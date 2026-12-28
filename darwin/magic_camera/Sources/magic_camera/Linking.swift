@@ -1,7 +1,8 @@
 import Foundation
 
 #if arch(arm64) && canImport(_Builtin_intrinsics)
-  import _Builtin_intrinsics
+  // NEON is a module of its own inside Clang's.
+  import _Builtin_intrinsics.arm.neon
 #endif
 
 /// The differing bits of one corner and the one at `other`, with the processor's vector count.

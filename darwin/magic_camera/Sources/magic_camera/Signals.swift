@@ -116,6 +116,31 @@ struct Grey {
   }
 }
 
+/// The long side of the grey copy that the sharpness of one box is read from.
+private let boxSide = 160
+
+/// The sharpness of each of `boxes` (left, top, width and height of each, from 0 to 1) in a picture
+/// of `width` by `height`, from the pixels of the box alone: every one it touches.
+func boxSharpness(
+  _ boxes: [Float], width: Int, height: Int, luma: (Int, Int) -> Int
+) -> [Float] {
+  func span(_ start: Float, _ length: Float, of pixels: Int) -> (first: Int, count: Int) {
+    let from = Double(start) * Double(pixels)
+    let to = from + Double(length) * Double(pixels)
+    let first = min(max(Int((from + 1e-6).rounded(.down)), 0), pixels - 1)
+    return (first, min(max(Int((to - 1e-6).rounded(.up)), first + 1), pixels) - first)
+  }
+
+  return stride(from: 0, to: boxes.count, by: 4).map { at in
+    let across = span(boxes[at], boxes[at + 2], of: width)
+    let down = span(boxes[at + 1], boxes[at + 3], of: height)
+    let grey = Grey.of(width: across.count, height: down.count, side: boxSide) { x, y in
+      luma(across.first + x, down.first + y)
+    }
+    return Float(grey.sharpness)
+  }
+}
+
 /// As `CameraMotion` of Dart.
 struct Motion: Equatable {
   var sideways = 0.0

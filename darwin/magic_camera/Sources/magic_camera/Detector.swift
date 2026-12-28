@@ -234,6 +234,22 @@ final class FrameAnalyser: Analyser {
   }
 }
 
+/// A frame of the camera on its way to a detector's queue, whose closure would otherwise keep it
+/// from the camera until the detector is done.
+private final class OfferedFrame {
+  private var buffer: CVPixelBuffer?
+
+  init(_ buffer: CVPixelBuffer) {
+    self.buffer = buffer
+  }
+
+  /// Once.
+  func take() -> CVPixelBuffer {
+    defer { buffer = nil }
+    return buffer!
+  }
+}
+
 /// A detector of a session: it takes the frames it has time for.
 final class RunningDetector {
   /// Main thread only after the start; its interval may change.
@@ -283,20 +299,42 @@ final class RunningDetector {
 
   /// Takes the frame, or drops it. `time` is in seconds.
   func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) {
-    guard gate.enter(at: time) else { return }
+    // One that follows waits until Dart has answered for the frame before. That comes first, so
+    // that a frame it cannot take does not count for its interval.
+    let follows = made.follow != nil
+    guard !follows || RawFrame.shared.claim() else { return }
+    guard gate.enter(at: time) else {
+      if follows { RawFrame.shared.release() }
+      return
+    }
 
+    let offered = OfferedFrame(buffer)
     queue.async {
       defer { self.gate.leave() }
-      autoreleasepool { self.analyse(buffer, at: time) }
+      autoreleasepool { self.analyse(offered, at: time) }
     }
   }
 
-  private func analyse(_ buffer: CVPixelBuffer, at time: TimeInterval) {
+  private func analyse(_ offered: OfferedFrame, at time: TimeInterval) {
+    var isHeld = false
+    defer { if made.follow != nil && !isHeld { RawFrame.shared.release() } }
     guard let analyser = analyser else { return }
     let issue = made.issue
 
     do {
+      let buffer: CVPixelBuffer
+      if made.follow == nil {
+        buffer = offered.take()
+      } else {
+        buffer = try RawFrame.shared.copy(offered.take())
+      }
       let finding = try analyser.analyse(.frame(buffer))
+      // Before Dart hears of it, which answers with this number.
+      if let follow = made.follow, case .objects(let found) = finding, let followed = found.followed
+      {
+        RawFrame.shared.hold(for: follow, frame: followed.frame.frame)
+        isHeld = true
+      }
       if hasIssue { onIssue(self, nil) }
       hasIssue = false
       onFinding(self, finding, time)

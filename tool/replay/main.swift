@@ -1,5 +1,6 @@
-// Reads a movie at the times of a detections file and writes how the frames link, with the
-// package's own code for features, links and frame memory. README.md has the command.
+// Reads a movie at the times of a detections file and writes how the frames link and how sharp each
+// box is, with the package's own code for features, links, frame memory and sharpness. README.md has
+// the command.
 
 import AVFoundation
 import Foundation
@@ -24,21 +25,29 @@ func pixels(of image: CGImage) -> [UInt8] {
   return bytes
 }
 
+/// The brightness of the pixel that starts at `at`, as the package reads it from a frame.
+func luma(_ bytes: [UInt8], _ at: Int) -> Int {
+  (77 * Int(bytes[at]) + 150 * Int(bytes[at + 1]) + 29 * Int(bytes[at + 2])) >> 8
+}
+
 /// The grey copy that features are read from, as the package makes it of a frame.
 func grey(of bytes: [UInt8], width: Int, height: Int) -> Grey {
   Grey.of(width: width, height: height, side: featureSide) { x, y in
-    let at = (y * width + x) * 4
-    return (77 * Int(bytes[at]) + 150 * Int(bytes[at + 1]) + 29 * Int(bytes[at + 2])) >> 8
+    luma(bytes, (y * width + x) * 4)
   }
 }
 
 let arguments = CommandLine.arguments
 if arguments.count != 4 { fail("usage: links <movie> <detections.json> <links.json>") }
 
-let detections = try JSONSerialization.jsonObject(
-  with: Data(contentsOf: URL(fileURLWithPath: arguments[2])))
-guard let times = (detections as? [String: Any])?["at"] as? [NSNumber] else {
+let detections =
+  try JSONSerialization.jsonObject(
+    with: Data(contentsOf: URL(fileURLWithPath: arguments[2]))) as? [String: Any]
+guard let times = detections?["at"] as? [NSNumber] else {
   fail("The detections have no list of times under \"at\".")
+}
+guard let found = detections?["det"] as? [[[NSNumber]]], found.count == times.count else {
+  fail("The detections have no list of boxes for each time under \"det\".")
 }
 
 let movie = AVURLAsset(url: URL(fileURLWithPath: arguments[1]))
@@ -50,7 +59,7 @@ generator.requestedTimeToleranceAfter = .zero
 let memory = FrameMemory()
 var frames: [[String: Any]] = []
 var took: [Double] = []
-for time in times {
+for (time, things) in zip(times, found) {
   try autoreleasepool {
     let at = CMTime(seconds: time.doubleValue, preferredTimescale: 600)
     let image = try generator.copyCGImage(at: at, actualTime: nil)
@@ -61,9 +70,18 @@ for time in times {
     let linked = memory.add(FeatureReader.read(copy), width: copy.width, height: copy.height)
     let milliseconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
     took.append(milliseconds)
+    let boxes = things.flatMap { thing -> [Float] in
+      let edges = thing.prefix(4).map { $0.floatValue }
+      return [edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1]]
+    }
+    let width = image.width
+    let sharpness = boxSharpness(boxes, width: width, height: image.height) { x, y in
+      luma(bytes, (y * width + x) * 4)
+    }
     frames.append([
       "frame": linked.frame, "key": linked.isKey, "width": copy.width, "height": copy.height,
-      "linked": milliseconds,
+      "fullWidth": width, "fullHeight": image.height, "linked": milliseconds,
+      "sharpness": sharpness.map(Double.init),
       "links": linked.links.map { link -> [String: Any] in
         ["frame": link.frame, "points": link.points.map(Double.init)]
       },

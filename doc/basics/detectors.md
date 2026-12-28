@@ -320,7 +320,7 @@ The session keeps up to 3 views of every confirmed track: large, sharp and not c
 - The first text call of a process can take long. `CameraSession(prepareText: true)` makes the recogniser ready in the background when a session with a `follow: true` detector starts.
 - On the web there are no tracks, and so no pictures or text.
 
-`analysis` sets the size of the frames that are analysed, and that pictures are cut from: `standard` (the default), `fullHd` or `ultraHd`. A device that cannot give it beside the preview uses the next smaller one, and `state.value.picture.analysisSize` says which it became. A bigger size costs memory (the one raw frame that is held, and the kept JPEGs), battery and heat, and on Android a slower turn of each frame into the picture the model sees. Detector, signals and links work on scaled copies and give the same answers at every size.
+`analysis` sets the size of the frames that are analysed, and that pictures are cut from: `standard` (the default), `fullHd` or `ultraHd`. A device that cannot give it beside the preview uses the next smaller one, and `state.value.picture.analysisSize` says which it became. A bigger size costs memory (the one raw frame that is held, and the kept JPEGs), battery and heat, and on Android a slower turn of each frame into the picture the model sees. Detector, signals and links go on working on scaled copies. On Apple the preview, photos and recordings come from the analysed frames, so a bigger size raises theirs too, and `CameraResolution.max` keeps its own size whatever `analysis` says.
 
 <a name="signals"></a>
 ## Signals

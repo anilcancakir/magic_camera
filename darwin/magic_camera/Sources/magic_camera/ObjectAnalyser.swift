@@ -26,6 +26,13 @@ struct Followed {
   let width: Int
   let height: Int
 
+  /// Of the frame itself.
+  let fullWidth: Int
+  let fullHeight: Int
+
+  /// Of the box of each object alone.
+  let boxSharpness: [Float]
+
   /// How long reading and linking took, in ms.
   let took: Double
 }
@@ -49,25 +56,28 @@ final class ObjectAnalyser: Analyser {
 
   func analyse(_ picture: Picture) throws -> Finding {
     let (found, took) = try model.run { try $0.find(picture) }
+    let boxes = found.flatMap {
+      [Float($0.box.minX), Float($0.box.minY), Float($0.box.width), Float($0.box.height)]
+    }
     return .objects(
       ObjectsFound(
-        boxes: found.flatMap {
-          [Float($0.box.minX), Float($0.box.minY), Float($0.box.width), Float($0.box.height)]
-        },
+        boxes: boxes,
         scores: found.map { $0.score },
         indices: found.map { Int32(clamping: $0.index) },
-        took: took, unit: Self.name(of: model.unit), followed: try follow(picture)))
+        took: took, unit: Self.name(of: model.unit), followed: try follow(picture, boxes)))
   }
 
-  private func follow(_ picture: Picture) throws -> Followed? {
+  private func follow(_ picture: Picture, _ boxes: [Float]) throws -> Followed? {
     guard let memory = memory, case .frame(let buffer) = picture else { return nil }
 
     let started = DispatchTime.now().uptimeNanoseconds
     let grey = try SignalAnalyser.grey(of: buffer, side: featureSide)
     let frame = memory.add(FeatureReader.read(grey), width: grey.width, height: grey.height)
+    let took = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
     return Followed(
       frame: frame, width: grey.width, height: grey.height,
-      took: Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6)
+      fullWidth: CVPixelBufferGetWidth(buffer), fullHeight: CVPixelBufferGetHeight(buffer),
+      boxSharpness: try SignalAnalyser.sharpness(of: boxes, in: buffer), took: took)
   }
 
   /// What the model was asked to run on. Core ML may still place single operations elsewhere.

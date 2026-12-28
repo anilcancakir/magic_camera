@@ -30,8 +30,24 @@ final class SignalAnalyser: Analyser {
       SignalsFound(sharpness: grey.sharpness, brightness: grey.brightness, motion: motion))
   }
 
-  /// The frames are BGRA.
   static func grey(of buffer: CVPixelBuffer, side: Int) throws -> Grey {
+    try reading(buffer) { width, height, luma in
+      Grey.of(width: width, height: height, side: side, luma: luma)
+    }
+  }
+
+  /// The sharpness of each of `boxes`: left, top, width and height of each, from 0 to 1.
+  static func sharpness(of boxes: [Float], in buffer: CVPixelBuffer) throws -> [Float] {
+    try reading(buffer) { width, height, luma in
+      boxSharpness(boxes, width: width, height: height, luma: luma)
+    }
+  }
+
+  /// Hands on the size and the brightness of each pixel. The frames are BGRA.
+  @inline(__always)
+  private static func reading<Read>(
+    _ buffer: CVPixelBuffer, _ read: (Int, Int, (Int, Int) -> Int) -> Read
+  ) throws -> Read {
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddress(buffer) else {
@@ -40,9 +56,7 @@ final class SignalAnalyser: Analyser {
 
     let bytes = base.assumingMemoryBound(to: UInt8.self)
     let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
-    return Grey.of(
-      width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), side: side
-    ) { x, y in
+    return read(CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)) { x, y in
       let at = y * rowBytes + x * 4
       return (29 * Int(bytes[at]) + 150 * Int(bytes[at + 1]) + 77 * Int(bytes[at + 2])) >> 8
     }

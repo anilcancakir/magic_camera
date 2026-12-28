@@ -238,6 +238,8 @@ final class CameraSession {
   private var picture: [String: Any?] {
     [
       "width": Int(size.width), "height": Int(size.height), "quarterTurns": 0, "mirrored": false,
+      // The frames that are shown are the ones that are analysed.
+      "analysisWidth": Int(size.width), "analysisHeight": Int(size.height),
     ]
   }
 
@@ -307,7 +309,7 @@ final class CameraSession {
     captureAnswer?(.failure(.closed))
     captureAnswer = nil
 
-    pipeline.use([]) {}
+    pipeline.use([]) { RawFrame.shared.rest() }
     tools.cameras.async {
       self.camera.stop()
       DispatchQueue.main.async(execute: then)
@@ -364,7 +366,16 @@ final class CameraSession {
   }
 
   private func found(_ finding: Finding, by detector: RunningDetector, at time: TimeInterval) {
-    guard phase == .live, detectors[detector.settings.key] === detector else { return }
+    guard phase == .live, detectors[detector.settings.key] === detector else {
+      // Dart never hears of its frame, so it does not answer for it.
+      if case .objects(let found) = finding, let frame = found.followed?.frame.frame,
+        let follow = detector.settings.follow,
+        RawFrame.shared.take(for: follow, frame: frame) != nil
+      {
+        RawFrame.shared.release()
+      }
+      return
+    }
 
     var result = finding.map
     result["detector"] = detector.settings.key
@@ -659,6 +670,10 @@ extension Finding {
         map["dropped"] = followed.frame.dropped
         map["width"] = followed.width
         map["height"] = followed.height
+        map["fullWidth"] = followed.fullWidth
+        map["fullHeight"] = followed.fullHeight
+        map["boxSharpness"] = FlutterStandardTypedData(
+          float32: followed.boxSharpness.withUnsafeBytes { Data($0) })
         map["linked"] = followed.took
         map["links"] = followed.frame.links.map { link -> [String: Any] in
           [

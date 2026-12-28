@@ -82,6 +82,6 @@ Red, green, refactor: write a failing test, the minimum code to pass it, then cl
 
 ## CI
 
-- `ci.yml`: analyze, format and tests; `Build android`, `Build ios`, `Build macos` and `Build web` build a `flutter create` app with `example/lib/main.dart` against the package by path, the Apple jobs through both `Package.swift` and the podspec, the web job in JavaScript and WebAssembly
+- `ci.yml`: analyze, format and tests; `Build android`, `Build ios`, `Build macos` and `Build web` build a `flutter create` app with `example/lib/main.dart` against the package by path, the Apple jobs through both `Package.swift` and the podspec, the web job in JavaScript and WebAssembly. The two Apple jobs run on `master` only, because GitHub's macOS runners are often full: run their steps from `ci.yml` on a Mac before a pull request is merged and write the result into it
 - `changelog.yml`: a PR that changes `lib/`, `android/`, `darwin/` or `install.yaml` must change `CHANGELOG.md` (Dependabot, `release:` and `skip-changelog` are exempt)
 - `docs-link-check.yml`: `tool/check-docs.py` and lychee. `publish.yml`: version stamps, checks, pana 160/160, OIDC publish, GitHub Release, registry sync

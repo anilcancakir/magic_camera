@@ -48,23 +48,22 @@ jobs:
   # analyser passes conversions to JavaScript that both web compilers refuse.
   native:
     name: Build ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (matrix.platform == 'ios' || matrix.platform == 'macos') && 'macos-latest' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
+        # GitHub often has no free macOS runner, and a job that waits for one
+        # holds a pull request up. So the Apple builds run after the merge, and
+        # before it on a Mac by hand (CLAUDE.md, CI).
+        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["android", "web"]' || '["android", "ios", "macos", "web"]') }}
         include:
           - platform: android
-            os: ubuntu-latest
             build: flutter build apk --debug
-          - platform: ios
-            os: macos-latest
-            build: flutter build ios --debug --no-codesign
-          - platform: macos
-            os: macos-latest
-            build: flutter build macos --debug
           - platform: web
-            os: ubuntu-latest
             build: flutter build web && flutter build web --wasm
+    env:
+      # Not in `include`: an entry there would bring its platform back.
+      APPLE_BUILD: ${{ matrix.platform == 'ios' && 'flutter build ios --debug --no-codesign' || 'flutter build macos --debug' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,7 +121,7 @@ jobs:
 
       - name: Build it
         working-directory: ${{ runner.temp }}/app
-        run: ${{ matrix.build }}
+        run: ${{ matrix.build || env.APPLE_BUILD }}
 
       - name: Test the Android half's geometry and frame gate
         if: matrix.platform == 'android'
@@ -152,4 +151,4 @@ jobs:
           flutter config --no-enable-swift-package-manager
           flutter pub add 'app_settings:^7.0.0'
           rm -rf build
-          ${{ matrix.build }}
+          ${{ env.APPLE_BUILD }}

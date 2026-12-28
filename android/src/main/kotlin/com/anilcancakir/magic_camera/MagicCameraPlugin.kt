@@ -93,6 +93,7 @@ class MagicCameraPlugin :
         when (call.method) {
             "reset" ->
                 close {
+                    FrameMemories.clear()
                     files.deleteUnfinished()
                     result.success(null)
                 }
@@ -110,6 +111,13 @@ class MagicCameraPlugin :
             }
             "setDetectors" -> {
                 sessionOf(call)?.setDetectors(call.detectors)
+                result.success(null)
+            }
+            "pin" -> {
+                val key = call.argument<Number>("follow")!!.toLong()
+                val frames = call.argument<List<Number>>("frames")!!.map { it.toLong() }
+                // A frame may be linking right now, which the main thread must not wait for.
+                reads.execute { FrameMemories.of(key).pin(frames) }
                 result.success(null)
             }
             "set" -> sessionOf(call, result)?.set(call.arguments()!!, result)

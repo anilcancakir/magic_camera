@@ -150,13 +150,24 @@ internal class Detectors(
             frame: Shared,
         ) {
             val upright: Bitmap
+            val taken = image.takenAt()
             try {
                 val turns = image.imageInfo.rotationDegrees / 90
                 upright = image.toBitmap().cut(image.crop(), turns, LONGEST_INPUT, isMirrored = false)
             } finally {
                 frame.release()
             }
-            val onRead: (Reading) -> Unit = { reading -> main.post { finish(reading, Box.WHOLE) } }
+            val follow = spec.follow
+            val onRead: (Reading) -> Unit = { reading ->
+                // On the model's thread, while the next frames are dropped.
+                val linked =
+                    if (follow == null || reading !is Reading.Objects) {
+                        emptyMap()
+                    } else {
+                        link(FrameMemories.of(follow), upright, shared)
+                    }
+                main.post { finish(reading, Box.WHOLE, linked + ("at" to taken)) }
+            }
             models.execute {
                 try {
                     Readers.objects.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
@@ -175,6 +186,7 @@ internal class Detectors(
             frame: Shared,
         ) {
             val grey: Grey
+            val taken = image.takenAt()
             try {
                 grey = image.grey(spec.maxSide!!)
             } finally {
@@ -198,6 +210,7 @@ internal class Detectors(
                                 "up" to motion.up * shared.height,
                                 "scale" to motion.scale,
                                 "confidence" to motion.confidence,
+                                "at" to taken,
                             ) + senses.read(),
                         )
                     }
@@ -234,6 +247,7 @@ internal class Detectors(
         private fun finish(
             reading: Reading,
             crop: Box,
+            beside: Map<String, Any?> = emptyMap(),
         ) {
             if (!gate.leave()) return
 
@@ -251,7 +265,7 @@ internal class Detectors(
 
             if (hasFailed) report.detector(spec.key, null)
             hasFailed = false
-            report.result(reading.toMap(spec.key) { it.relativeTo(crop).within(shared) })
+            report.result(reading.toMap(spec.key) { it.relativeTo(crop).within(shared) } + beside)
         }
 
         private fun encode(
@@ -290,6 +304,49 @@ internal fun ImageProxy.crop(): Box =
     Box.ofPixels(cropRect.left, cropRect.top, cropRect.right, cropRect.bottom, width, height)
 
 private fun ImageProxy.uprightCrop(): Box = crop().turned(imageInfo.rotationDegrees / 90)
+
+/** When the camera took it, in ms of its clock. */
+private fun ImageProxy.takenAt(): Double = imageInfo.timestamp / 1e6
+
+/** How the frame in [upright], the [shared] part of the picture, links to earlier ones. */
+private fun link(
+    memory: FrameMemory,
+    upright: Bitmap,
+    shared: Box,
+): Map<String, Any?> {
+    val started = SystemClock.elapsedRealtimeNanos()
+    val pixels = IntArray(upright.width * upright.height)
+    upright.getPixels(pixels, 0, upright.width, 0, 0, upright.width, upright.height)
+    val grey =
+        greyOf(upright.width, upright.height, FEATURE_SIDE) { x, y ->
+            val pixel = pixels[y * upright.width + x]
+            (29 * (pixel and 0xFF) + 150 * (pixel shr 8 and 0xFF) + 77 * (pixel shr 16 and 0xFF)) shr 8
+        }
+    val linked = memory.add(FeatureReader.read(grey), grey.width, grey.height)
+    // The points are places of the frame, which the picture may be larger than.
+    val links =
+        linked.links.map { link ->
+            val points =
+                FloatArray(link.points.size) { i ->
+                    val value = link.points[i]
+                    if (i % 2 == 0) {
+                        (shared.left + value * shared.width).toFloat()
+                    } else {
+                        (shared.top + value * shared.height).toFloat()
+                    }
+                }
+            mapOf("frame" to link.frame, "points" to points)
+        }
+
+    return mapOf(
+        "frame" to linked.frame,
+        "key" to linked.isKey,
+        "width" to grey.width / shared.width,
+        "height" to grey.height / shared.height,
+        "linked" to (SystemClock.elapsedRealtimeNanos() - started) / 1e6,
+        "links" to links,
+    )
+}
 
 /** The part of the frame that is shared, upright and grey, from its brightness plane. */
 private fun ImageProxy.grey(side: Int): Grey {

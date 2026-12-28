@@ -14,6 +14,8 @@ internal data class DetectorSpec(
     val asset: String?,
     val maxSide: Int?,
     val quality: Int?,
+    /** The number of the [FrameMemory] that links its frames, for objects that are followed. */
+    val follow: Long? = null,
 ) {
     /** Whether [other] runs what this one does, however often. */
     fun runsLike(other: DetectorSpec): Boolean = copy(everyMs = other.everyMs) == other
@@ -29,6 +31,7 @@ internal data class DetectorSpec(
                     asset = map["asset"] as String?,
                     maxSide = (map["maxSide"] as Number?)?.toInt(),
                     quality = (map["quality"] as Number?)?.toInt(),
+                    follow = (map["follow"] as Number?)?.toLong(),
                 )
             }
     }

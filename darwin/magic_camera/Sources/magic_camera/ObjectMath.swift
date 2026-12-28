@@ -113,10 +113,9 @@ final class Fallback<Unit, Model> {
     do {
       return try use(model)
     } catch {
-      if hasMoved { throw error }
+      // The model at hand stays until another has opened, and where none does.
+      if hasMoved || index + 1 >= units.count { throw error }
       hasMoved = true
-      current = nil
-      if index + 1 >= units.count { throw error }
       try open(from: index + 1)
       return try use(current!)
     }

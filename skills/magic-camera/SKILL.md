@@ -36,7 +36,7 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 8. A photo or video is a `MagicFile` in the cache directory; copy what you keep. On the web it has no `path`, read its bytes.
 9. A `CameraPage` with your own `session` neither starts nor disposes it.
 10. A scanner that pushes its own `Route<String>` removes the shutter (`shutterBuilder: CameraPage.removed`), or gives `onCapture`: the page would pop the route with a `MagicFile`.
-11. `ObjectDetector` (boxes) and `SignalDetector` (sharpness, motion) run on Android and Apple only. Their frames do not notify `state`: listen to `ObjectsSeen` and `SignalsRead`. An `ObjectDetector` needs non-empty `labels`; Apple takes `.mlmodel` or `.mlpackage.tar` (`tar --format ustar` of the folder), Android `.tflite` with `float32` output `1, N, 6+`. A warm device runs it less often unless `slowWhenHot: false`.
+11. `ObjectDetector` (boxes) and `SignalDetector` (sharpness, motion) run on Android and Apple only. Their frames do not notify `state`: listen to `ObjectsSeen` and `SignalsRead`. An `ObjectDetector` needs non-empty `labels`; Apple takes `.mlmodel` or `.mlpackage.tar` (`COPYFILE_DISABLE=1 tar --format ustar` of the folder), Android `.tflite` with `float32` output `1, N, 6+`. A warm device runs it less often unless `slowWhenHot: false`.
 12. A `ModelDetector` is a classifier: `.mlmodel` on Apple, `.tflite` on Android and web. Give `ModelDetector.labels` when the file carries no class names, or every label has an empty name and only its `index`.
 13. In tests use `testWidgets` with `pump`, and `tearDown(Camera.unfake)`.
 

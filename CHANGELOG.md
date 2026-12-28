@@ -8,13 +8,13 @@ All notable changes to this project will be documented in this file.
 
 - `ObjectDetector`: the app's own detection model on Android, iOS and macOS gives class, score and box of everything in each analysed frame, as `ObjectsSeen`, with how long it ran and on what. Apple runs an `.mlmodel` or a `.mlpackage.tar` with Core ML, Android a `.tflite` with LiteRT, behind the new switch `magic_camera.objects` (off by default).
 - `SignalDetector`: sharpness, brightness, motion, gravity and lens angle of each analysed frame, as `SignalsRead`. It asks for no permission.
-- The device's heat as `CameraState.heat` and `HeatChanged`. A warm device runs object detectors less often; `CameraSession(slowWhenHot: false)` switches that off.
+- The device's heat as `CameraState.heat` and `HeatChanged`. A warm device runs object detectors less often, without loading the model again; `CameraSession(slowWhenHot: false)` switches that off.
 - `Camera.host()`: the device's model, system and battery.
 - `FakeCamera.seeObjects`, `seeSignals`, `setHeat` and `setStored(objects:)`.
 
 ### Changed
 
-- A detector that changes only its `every` through `setDetectors` keeps running and loads nothing again.
+- `CameraDetector`, `CameraEvent` and `DetectorKind` have new cases: an exhaustive `switch` over one of them needs them to compile.
 
 ## [1.0.1] - 2026-12-25
 

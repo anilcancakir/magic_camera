@@ -47,8 +47,9 @@ final class ModelStore {
     try Tar.unpack(try Data(contentsOf: source, options: .mappedIfSafe), into: unpacked)
 
     // The archive holds the package's folder, whose ending Core ML knows it by.
+    // macOS `tar` may add a hidden `._` twin of the folder.
     let folders = try FileManager.default.contentsOfDirectory(
-      at: unpacked, includingPropertiesForKeys: nil)
+      at: unpacked, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
     guard let package = folders.first(where: { $0.pathExtension == "mlpackage" }) else {
       throw ArchiveError(message: "The archive holds no .mlpackage folder.")
     }

@@ -213,6 +213,10 @@ broken2 = ["b", "c"]
 check(
   first == "b" && second == "c" && runs() == nil,
   "the first unit that runs is taken, and left once")
+let alone = try Fallback(["a"]) { $0 }
+let failed: String? = try? alone.run { _ in throw Broken() }
+check(
+  failed == nil && (try? alone.run { $0 }) == "a", "a failed run on the last unit keeps the model")
 
 // MARK: - An archive
 

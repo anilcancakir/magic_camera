@@ -50,6 +50,7 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
   /// Null until the assets were read.
   bool? _hasModel;
   _Measurement? _measurement;
+  bool _isStarting = false;
   String _result = '';
   int _frames = 0;
 
@@ -99,7 +100,11 @@ class _ObjectsScreenState extends State<ObjectsScreen> {
   }
 
   Future<void> _measure() async {
+    // The button still answers while the device is being asked.
+    if (_isStarting) return;
+    _isStarting = true;
     final CameraHost host = await Camera.host();
+    _isStarting = false;
     if (!mounted) return;
 
     setState(() {

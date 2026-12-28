@@ -656,6 +656,7 @@ extension Finding {
       if let followed = found.followed {
         map["frame"] = followed.frame.frame
         map["key"] = followed.frame.isKey
+        map["dropped"] = followed.frame.dropped
         map["width"] = followed.width
         map["height"] = followed.height
         map["linked"] = followed.took

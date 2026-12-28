@@ -334,6 +334,7 @@ class ChannelCameraPlatform implements CameraPlatform {
   static NativeLink _link(Map<Object?, Object?> report) => NativeLink(
     frame: report['frame']! as int,
     isKey: report['key']! as bool,
+    dropped: report['dropped'] as int?,
     size: _size(report),
     took: _milliseconds(report['linked']! as num),
     links: <int, Float32List>{

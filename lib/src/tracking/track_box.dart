@@ -2,8 +2,8 @@ import 'dart:math';
 
 /// A box in the upright, unmirrored picture, from 0 to 1.
 ///
-/// The files of this folder import `dart:core`, `dart:math` and
-/// `dart:typed_data` only, so that `tool/replay` runs the rules without Flutter.
+/// The files of this folder import nothing of Flutter, `dart:ui` included, so
+/// that `tool/replay` runs the rules with `dart` alone.
 class TrackBox {
   const TrackBox(this.left, this.top, this.right, this.bottom);
 

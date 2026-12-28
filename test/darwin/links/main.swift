@@ -77,8 +77,10 @@ let pinned = memory.add(wall, width: 270, height: 360)
 check(
   pinned.links.contains { $0.frame == back.frame }, "a pinned frame stays",
   "\(pinned.links.map { $0.frame })")
-for _ in 0..<200 { _ = memory.add(others, width: 270, height: 360) }
+let dropped = (0..<200).compactMap { _ in memory.add(others, width: 270, height: 360).dropped }
 check(memory.keyCount == 60, "no more than 60 key frames", "\(memory.keyCount)")
+// 216 frames made 72 key frames, and each that went was said once.
+check(Set(dropped).count == 12, "a dropped key frame is said", "\(dropped.count)")
 
 // A small mark has few of the points, so none is left out to it.
 let marked = FrameMemory()

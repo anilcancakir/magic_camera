@@ -93,6 +93,8 @@ String explain(CameraSession session) => switch (session.state.value.phase) {
 | `PhaseChanged(phase)` | The phase changed |
 | `CameraResumable()` | What took the camera away is gone |
 | `CodeEntered`, `CodeLeft`, `LabelAppeared`, `LabelLeft`, `ObjectsSeen`, `SignalsRead`, `FrameSampled`, `DetectorIssueChanged` | From the [detectors](detectors.md) |
+| `TrackConfirmed`, `TrackLeft`, `TracksJoined` | From an `ObjectDetector` that follows, see [Tracks](detectors.md#tracks) |
+| `SurfaceSeen`, `SurfaceLost` | A marked surface, see [Surfaces](detectors.md#surfaces) |
 | `HeatChanged(heat)` | The device is warmer or cooler, see [Heat](detectors.md#heat) |
 | `AutoCaptured(file)`, `AutoCaptureFailed(error)` | The automatic photo |
 | `RecordingStarted`, `RecordingFinished(file)`, `RecordingInterrupted(file)` | A video. The file of an interrupted one is null when nothing playable was left |

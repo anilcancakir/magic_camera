@@ -143,7 +143,7 @@ Future<CameraSession> watch(void Function(List<CameraObject> objects) seen) asyn
 
 A `CameraObject` has `label`, `index`, `confidence` and `bounds`, from 0 to 1 in the upright, unmirrored picture, as a code's. A `CameraViewport` turns it into a place in the view.
 
-- `ObjectsSeen(detector, objects, took, unit)` arrives for every analysed frame, empty ones too. There is no presence: nothing enters or leaves.
+- `ObjectsSeen(detector, objects, took, unit, tracks, linked)` arrives for every analysed frame, empty ones too. There is no presence: nothing enters or leaves. `tracks` and `linked` belong to [`follow: true`](#tracks).
 - `state.value.of(things).objects` holds the last frame. The state does **not** notify its listeners for a frame, so that nothing rebuilds which does not ask: listen to the events.
 - `labels` names the model's classes in order, at least one; a class past the end has an empty `label`. Objects under `threshold` are left out, and the `most` surest are kept.
 - With `readWindow`, only an object whose centre is inside counts, see [Screen](screen.md#windows).

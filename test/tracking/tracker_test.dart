@@ -27,8 +27,10 @@ LinkedFrame frame(
   int number,
   List<Detection> detections, {
   Map<int, PointLink> links = const <int, PointLink>{},
+  int? dropped,
 }) => LinkedFrame(
   frame: number,
+  dropped: dropped,
   isKey: number % 3 == 0,
   size: DrawnScene.size,
   at: Duration(milliseconds: 500 * number),
@@ -177,6 +179,37 @@ void main() {
         mayStart: false,
       );
       expect(rules.tracks, isEmpty);
+    });
+
+    test('forgets a key frame the native half dropped', () {
+      for (final int? dropped in <int?>[null, 0]) {
+        final Tracker rules = tracker();
+        rules.hear(frame(0, const <Detection>[cup]));
+        for (int i = 1; i <= 5; i++) {
+          rules.hear(
+            frame(
+              i,
+              const <Detection>[],
+              links: <int, PointLink>{i - 1: shift(0, 0)},
+              dropped: i == 5 ? dropped : null,
+            ),
+          );
+        }
+
+        rules.hear(
+          frame(
+            6,
+            const <Detection>[cup],
+            links: <int, PointLink>{0: shift(0, 0)},
+          ),
+        );
+
+        // The id comes back only through a key frame that is still known.
+        expect(
+          rules.tracks.where((track) => track.isInView).single.id,
+          dropped == null ? 1 : 2,
+        );
+      }
     });
 
     test('a carried thing out of the picture is out of view', () {

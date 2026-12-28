@@ -20,6 +20,8 @@ internal class FrameLinks(
     val isKey: Boolean,
     /** The most points first within the last frames and within the key frames. */
     val links: List<FrameLink>,
+    /** The key frame that was let go of for this one, null for none. */
+    val dropped: Long?,
 )
 
 /** The last frames, the key frames and the pinned ones of one detector that follows. */
@@ -112,9 +114,9 @@ internal class FrameMemory {
 
         recent.add(new)
         if (recent.size > RECENT_FRAMES) recent.removeAt(0)
-        if (isKey) keep(new)
+        val dropped = if (isKey) keep(new) else null
 
-        return FrameLinks(new.frame, isKey, links)
+        return FrameLinks(new.frame, isKey, links, dropped)
     }
 
     private fun vote(
@@ -122,18 +124,21 @@ internal class FrameMemory {
         key: Features,
     ): Int = Linking.matches(key, now, VOTE_QUERIES, VOTE_TRAINS).size
 
-    private fun keep(new: Kept) {
+    /** Keeps [new] as a key frame, and answers the one that had to go for it. */
+    private fun keep(new: Kept): Long? {
         val shared = keys.lastOrNull()?.let { vote(new.features, it.kept.features) } ?: 0
         keys.add(Key(new, shared))
-        if (keys.size <= MOST_KEYS) return
+        if (keys.size <= MOST_KEYS) return null
 
         // The one that shows most of what its two neighbours show is missed least.
         var drop = 1
         for (i in 2 until keys.size - 1) {
             if (keys[i].shared + keys[i + 1].shared > keys[drop].shared + keys[drop + 1].shared) drop = i
         }
-        keys.removeAt(drop)
+        val dropped = keys.removeAt(drop).kept.frame
         keys[drop].shared = vote(keys[drop].kept.features, keys[drop - 1].kept.features)
+
+        return dropped
     }
 
     private companion object {

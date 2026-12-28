@@ -104,8 +104,10 @@ class LinksTest {
         repeat(6) { add(other) }
         assertTrue(add(wall).links.any { it.frame == back.frame })
 
-        repeat(200) { add(other) }
+        val dropped = (1..200).mapNotNull { add(other).dropped }
         assertEquals(60, memory.keyCount)
+        // 216 frames made 72 key frames, and each that went was said once.
+        assertEquals(12, dropped.toSet().size)
     }
 
     @Test

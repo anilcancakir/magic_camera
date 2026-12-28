@@ -14,6 +14,9 @@ struct FrameLinks {
   /// From an earlier frame to this one, four numbers a point; the most points first within the
   /// last frames and within the key frames.
   let links: [(frame: Int, points: [Float])]
+
+  /// The key frame that was let go of for this one, nil for none.
+  let dropped: Int?
 }
 
 /// The last frames, the key frames and the pinned ones of one detector that follows.
@@ -123,19 +126,20 @@ final class FrameMemory {
 
     recent.append(new)
     if recent.count > Self.recentFrames { recent.removeFirst() }
-    if isKey { keep(new) }
+    let dropped = isKey ? keep(new) : nil
 
-    return FrameLinks(frame: new.frame, isKey: isKey, links: links)
+    return FrameLinks(frame: new.frame, isKey: isKey, links: links, dropped: dropped)
   }
 
   private static func vote(_ now: Features, _ key: Features) -> Int {
     Linking.matches(key, now, queries: voteQueries, trains: voteTrains).count
   }
 
-  private func keep(_ new: Kept) {
+  /// Keeps `new` as a key frame, and answers the one that had to go for it.
+  private func keep(_ new: Kept) -> Int? {
     let shared = keys.last.map { Self.vote(new.features, $0.kept.features) } ?? 0
     keys.append((new, shared))
-    if keys.count <= Self.mostKeys { return }
+    if keys.count <= Self.mostKeys { return nil }
 
     // The one that shows most of what its two neighbours show is missed least.
     var drop = 1
@@ -143,8 +147,10 @@ final class FrameMemory {
     where keys[i].shared + keys[i + 1].shared > keys[drop].shared + keys[drop + 1].shared {
       drop = i
     }
-    keys.remove(at: drop)
+    let dropped = keys.remove(at: drop).kept.frame
     keys[drop].shared = Self.vote(keys[drop].kept.features, keys[drop - 1].kept.features)
+
+    return dropped
   }
 }
 

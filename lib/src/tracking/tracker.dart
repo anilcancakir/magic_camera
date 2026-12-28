@@ -31,6 +31,7 @@ class LinkedFrame {
     required this.at,
     required this.detections,
     required this.links,
+    this.dropped,
   });
 
   /// The number the native half gave it, never used twice.
@@ -49,6 +50,9 @@ class LinkedFrame {
   /// From an earlier frame, by its number, to this one.
   final Map<int, PointLink> links;
 
+  /// The key frame the native half let go of with this one, null for none.
+  final int? dropped;
+
   /// This frame with no more points a link than the rules work on.
   LinkedFrame get thinned => LinkedFrame(
     frame: frame,
@@ -60,6 +64,7 @@ class LinkedFrame {
       for (final MapEntry<int, PointLink> link in links.entries)
         link.key: link.value.thinned,
     },
+    dropped: dropped,
   );
 }
 
@@ -271,6 +276,8 @@ class Tracker {
       _keys[frame.frame] = record;
       _queueVotes(frame, record);
     }
+    // No later frame links to it, so what it left behind is of no use.
+    _keys.remove(frame.dropped);
   }
 
   /// The boxes to place. A part lying inside a bigger box of the same frame is

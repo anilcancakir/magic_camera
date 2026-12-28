@@ -89,7 +89,11 @@ class NativeLink {
     required this.size,
     required this.took,
     this.links = const <int, Float32List>{},
+    this.dropped,
   });
+
+  /// The key frame that is not kept any more from this one on, null for none.
+  final int? dropped;
 
   /// The number of the frame, never used twice.
   final int frame;

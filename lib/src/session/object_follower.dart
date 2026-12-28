@@ -53,6 +53,7 @@ class ObjectFollower {
     final LinkedFrame frame = LinkedFrame(
       frame: link.frame,
       isKey: link.isKey,
+      dropped: link.dropped,
       size: (width: link.size.width, height: link.size.height),
       at: reading.at ?? Duration.zero,
       detections: <Detection>[

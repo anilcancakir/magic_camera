@@ -341,6 +341,7 @@ private fun link(
     return mapOf(
         "frame" to linked.frame,
         "key" to linked.isKey,
+        "dropped" to linked.dropped,
         "width" to grey.width / shared.width,
         "height" to grey.height / shared.height,
         "linked" to (SystemClock.elapsedRealtimeNanos() - started) / 1e6,

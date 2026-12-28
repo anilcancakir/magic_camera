@@ -51,8 +51,11 @@ Each `see` is one analysed frame, and only detectors of that kind hear it. It th
 | `seeCodes(codes)` | One frame with several codes |
 | `seeLabels(map)`, `seeClasses(map)` | One frame for label or model detectors, confidence by label |
 | `seeFood()` | One frame `LabelDetector.food()` takes for food |
-| `seeObjects(objects, took:, unit:)` | One frame for the `ObjectDetector`s; an empty `label` is named by the detector |
-| `seeSignals(signals)` | One frame for the `SignalDetector`s |
+| `seeObjects(objects, took:, unit:, age:)` | One frame for the `ObjectDetector`s; an empty `label` is named by the detector |
+| `seeTracks(boxes, label:, unconfirmed:, age:)` | One frame for the `ObjectDetector`s that follow: boxes by id. An id that is missing left, one named again came back |
+| `joinTracks(kept, gone)` | Two ids turn out to be one thing |
+| `seeSurface(id, points, confidence:)`, `loseSurface(id)` | A followed surface, `id` as `session.follow` answered |
+| `seeSignals(signals)` | One frame for the `SignalDetector`s, 100 ms after the one before on the fake camera's clock; `age` counts back from it |
 | `seeNothing()` | One empty frame for every detector but the signals |
 | `sendFrame(bytes, size:)` | A frame for the `FrameSampler`s |
 | `setStored(codes:, labels:, objects:, issue:)` | What `Camera.read` finds |

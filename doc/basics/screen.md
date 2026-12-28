@@ -1,6 +1,6 @@
 # Screen
 
-Show a camera: the ready full screen page with replaceable parts, or `CameraView` and `CameraFrame` under your own widgets.
+Show a camera: the ready full screen page with replaceable parts, or `CameraView`, `CameraFrame` and `CameraTracks` under your own widgets.
 
 - [Basic Usage](#basic-usage)
 - [Quick Reference](#quick-reference)
@@ -9,6 +9,7 @@ Show a camera: the ready full screen page with replaceable parts, or `CameraView
 - [Style and Texts](#style-and-texts)
 - [Camera View](#camera-view)
 - [Camera Frame](#camera-frame)
+- [Camera Tracks](#camera-tracks)
 - [Windows](#windows)
 - [Gotchas](#gotchas)
 - [Related Documentation](#related-documentation)
@@ -209,6 +210,30 @@ class _ScannerState extends State<Scanner> {
 
 `CameraFrameStyle` sets `shape` (`rectangle`, `oval`), `border` (`corners`, `full`), `radius` (16), `cornerLength` (28), `strokeWidth` (4), `idleColor`, `activeColor`, `scrimColor`, `duration` (200 ms) and `curve`. An oval always has a full border.
 
+<a name="camera-tracks"></a>
+## Camera Tracks
+
+Puts a widget of yours on every [tracked thing](detectors.md#tracks), at its place and size, and moves it with the picture.
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+Widget namedThings(CameraSession session, ObjectDetector things) => CameraView(
+  session: session,
+  builder: (BuildContext context, CameraState state) => CameraTracks(
+    session: session,
+    detector: things,
+    builder: (BuildContext context, CameraTrack track) =>
+        track.isConfirmed ? Text('${track.id} ${track.object.label}') : const SizedBox.shrink(),
+  ),
+);
+```
+
+- Put it in the `builder` of the `CameraView` of the same session, so that it covers exactly the view. `detector` is one with `follow: true`.
+- `builder` gets the box of the track as its size and runs when the tracks change, not for every shown frame. Only tracks in view are built. Without a `builder`, each confirmed track gets a thin rounded frame.
+- With a `SignalDetector` in the session, the places follow the picture on every shown frame; without one they jump with each frame of the object detector.
+
 <a name="windows"></a>
 ## Windows
 
@@ -230,6 +255,7 @@ A window is placed each time it is needed, so it follows a widget that moves or 
 | Popping the route of a `Camera.open` with a value that is not a `MagicFile` | Its route answers `MagicFile`; pop it without a value and keep your own |
 | A scanner on your own `Route<String>` with the default shutter | The shutter pops the route with a `MagicFile`. Use `shutterBuilder: CameraPage.removed` or give `onCapture` |
 | Expecting the default frame with no detector and no window | There is nothing to aim at, so there is none |
+| `CameraTracks` shows nothing | The detector needs `follow: true`, and the default frame waits for a confirmed track |
 
 <a name="related-documentation"></a>
 ## Related Documentation

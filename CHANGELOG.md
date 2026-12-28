@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
 - The device's heat as `CameraState.heat` and `HeatChanged`. A warm device runs object detectors less often, without loading the model again; `CameraSession(slowWhenHot: false)` switches that off.
 - `Camera.host()`: the device's model, system and battery.
 - `FakeCamera.seeObjects`, `seeSignals`, `setHeat` and `setStored(objects:)`.
+- `ObjectDetector(follow: true)`: every thing keeps its id while the camera moves and gets it back when it returns, as `CameraTrack` in `ObjectsSeen.tracks` and `DetectorStatus.tracks`, with `TrackConfirmed`, `TrackLeft`, `TracksJoined` and `CameraSession.joinTracks()`. Frames are linked on Android and Apple with the package's own corners and matching, without a new library; `ObjectsSeen.linked` is what that took.
+- `CameraTracks`: a widget of yours on every track, moved with the picture on every shown frame.
+- `CameraSession.follow(SurfaceMark)`: a marked flat surface is reported as `SurfaceSeen` or `SurfaceLost`.
+- `FakeCamera.seeTracks`, `joinTracks`, `seeSurface` and `loseSurface`.
 
 ### Changed
 

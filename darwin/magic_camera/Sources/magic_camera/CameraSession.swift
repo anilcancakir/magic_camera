@@ -352,8 +352,8 @@ final class CameraSession {
         running
         ?? RunningDetector(
           one, factory: tools.analysers,
-          onFinding: { [weak self] detector, finding in
-            DispatchQueue.main.async { self?.found(finding, by: detector) }
+          onFinding: { [weak self] detector, finding, time in
+            DispatchQueue.main.async { self?.found(finding, by: detector, at: time) }
           },
           onIssue: { [weak self] detector, reason in
             DispatchQueue.main.async { self?.heard(reason, of: detector) }
@@ -363,11 +363,12 @@ final class CameraSession {
     pipeline.use(Array(detectors.values)) { DispatchQueue.main.async(execute: then) }
   }
 
-  private func found(_ finding: Finding, by detector: RunningDetector) {
+  private func found(_ finding: Finding, by detector: RunningDetector, at time: TimeInterval) {
     guard phase == .live, detectors[detector.settings.key] === detector else { return }
 
     var result = finding.map
     result["detector"] = detector.settings.key
+    result["at"] = time * 1000
     if case .signals = finding { result.merge(sensed) { $1 } }
     if case .frame = finding {
       report("frame", result)
@@ -646,12 +647,27 @@ extension Finding {
       ]
     case .objects(let found):
       // Typed lists, not a map for every object.
-      return [
+      var map: [String: Any?] = [
         "boxes": FlutterStandardTypedData(float32: found.boxes.withUnsafeBytes { Data($0) }),
         "scores": FlutterStandardTypedData(float32: found.scores.withUnsafeBytes { Data($0) }),
         "indices": FlutterStandardTypedData(int32: found.indices.withUnsafeBytes { Data($0) }),
         "took": found.took, "unit": found.unit,
       ]
+      if let followed = found.followed {
+        map["frame"] = followed.frame.frame
+        map["key"] = followed.frame.isKey
+        map["dropped"] = followed.frame.dropped
+        map["width"] = followed.width
+        map["height"] = followed.height
+        map["linked"] = followed.took
+        map["links"] = followed.frame.links.map { link -> [String: Any] in
+          [
+            "frame": link.frame,
+            "points": FlutterStandardTypedData(float32: link.points.withUnsafeBytes { Data($0) }),
+          ]
+        }
+      }
+      return map
     case .signals(let found):
       return [
         "sharpness": found.sharpness, "brightness": found.brightness,

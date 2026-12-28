@@ -16,6 +16,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
   private let channel: FlutterMethodChannel
   private let registrar: FlutterPluginRegistrar
   private let cameras = DispatchQueue(label: "magic_camera.cameras", qos: .userInitiated)
+  private let pins = DispatchQueue(label: "magic_camera.pins", qos: .userInitiated)
   private let files = CameraFiles()
   private let analysers: AnalyserFactory
   private let notices = Notices()
@@ -104,6 +105,12 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     case "stopRecording":
       withSession(arguments, result) { $0.stopRecording(Self.answer(result)) }
     case "read": read(arguments, result)
+    case "pin":
+      let key = arguments["follow"] as! Int
+      let frames = arguments["frames"] as! [Int]
+      // A frame may be linking right now, which the main thread must not wait for.
+      pins.async { FrameMemories.shared.memory(for: key).pin(frames) }
+      result(nil)
     default: result(FlutterMethodNotImplemented)
     }
   }
@@ -138,6 +145,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
   private func reset(_ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
     closeAll {
+      FrameMemories.shared.clear()
       answer(Result { try self.files.deleteUnfinished() }.map { nil }.mapError(CameraError.of))
     }
   }

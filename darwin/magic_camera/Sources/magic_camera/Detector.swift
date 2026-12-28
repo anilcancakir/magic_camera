@@ -18,6 +18,9 @@ struct DetectorSettings: Equatable {
   let maxSide: Int?
   let quality: Int?
 
+  /// The number of the `FrameMemory` that links its frames, for objects that are followed.
+  let follow: Int?
+
   init(_ map: [String: Any]) {
     key = map["key"] as! String
     kind = Kind(rawValue: map["kind"] as! String)!
@@ -26,6 +29,7 @@ struct DetectorSettings: Equatable {
     asset = map["asset"] as? String
     maxSide = map["maxSide"] as? Int
     quality = map["quality"] as? Int
+    follow = map["follow"] as? Int
   }
 
   /// What Dart is told when this detector does not run.
@@ -73,7 +77,8 @@ struct AnalyserFactory {
     case .objects:
       // It tries each unit with a picture itself.
       let source = try self.source(of: settings)
-      return try ObjectAnalyser { try self.models.model(at: source, units: $0) }
+      let memory = settings.follow.map(FrameMemories.shared.memory(for:))
+      return try ObjectAnalyser(memory: memory) { try self.models.model(at: source, units: $0) }
     case .labels:
       analyser = try LabelAnalyser()
     case .model:
@@ -241,15 +246,16 @@ final class RunningDetector {
   private var analyser: Analyser?
   private var hasIssue = false
 
-  /// Called on the detector's own queue, for every frame it analysed.
-  private let onFinding: (RunningDetector, Finding) -> Void
+  /// Called on the detector's own queue, for every frame it analysed, with when the camera took
+  /// it in seconds.
+  private let onFinding: (RunningDetector, Finding, TimeInterval) -> Void
 
   /// Called there with the reason it does not run, and with null when it does again.
   private let onIssue: (RunningDetector, String?) -> Void
 
   init(
     _ settings: DetectorSettings, factory: AnalyserFactory,
-    onFinding: @escaping (RunningDetector, Finding) -> Void,
+    onFinding: @escaping (RunningDetector, Finding, TimeInterval) -> Void,
     onIssue: @escaping (RunningDetector, String?) -> Void
   ) {
     self.settings = settings
@@ -281,11 +287,11 @@ final class RunningDetector {
 
     queue.async {
       defer { self.gate.leave() }
-      autoreleasepool { self.analyse(buffer) }
+      autoreleasepool { self.analyse(buffer, at: time) }
     }
   }
 
-  private func analyse(_ buffer: CVPixelBuffer) {
+  private func analyse(_ buffer: CVPixelBuffer, at time: TimeInterval) {
     guard let analyser = analyser else { return }
     let issue = made.issue
 
@@ -293,7 +299,7 @@ final class RunningDetector {
       let finding = try analyser.analyse(.frame(buffer))
       if hasIssue { onIssue(self, nil) }
       hasIssue = false
-      onFinding(self, finding)
+      onFinding(self, finding, time)
     } catch {
       if !hasIssue { onIssue(self, issue) }
       hasIssue = true

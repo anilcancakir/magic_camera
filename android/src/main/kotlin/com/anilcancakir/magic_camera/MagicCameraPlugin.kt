@@ -54,6 +54,9 @@ class MagicCameraPlugin :
     /** Apart from [work]: a model that loads would hold up the photos and videos of a session. */
     private val reads = singleThread("magic_camera reads")
 
+    /** Its own too: a pin behind a stored photo would come after its frame was forgotten. */
+    private val pins = singleThread("magic_camera pins")
+
     private var activity: Activity? = null
 
     private var current: CameraSession? = null
@@ -93,6 +96,7 @@ class MagicCameraPlugin :
         when (call.method) {
             "reset" ->
                 close {
+                    FrameMemories.clear()
                     files.deleteUnfinished()
                     result.success(null)
                 }
@@ -110,6 +114,13 @@ class MagicCameraPlugin :
             }
             "setDetectors" -> {
                 sessionOf(call)?.setDetectors(call.detectors)
+                result.success(null)
+            }
+            "pin" -> {
+                val key = call.argument<Number>("follow")!!.toLong()
+                val frames = call.argument<List<Number>>("frames")!!.map { it.toLong() }
+                // A frame may be linking right now, which the main thread must not wait for.
+                pins.execute { FrameMemories.of(key).pin(frames) }
                 result.success(null)
             }
             "set" -> sessionOf(call, result)?.set(call.arguments()!!, result)

@@ -22,6 +22,7 @@ export 'src/ui/camera_page.dart';
 export 'src/ui/camera_page_scope.dart';
 export 'src/ui/camera_page_style.dart';
 export 'src/ui/camera_texts.dart';
+export 'src/ui/camera_tracks.dart';
 export 'src/ui/camera_view.dart';
 export 'src/window/camera_viewport.dart';
 export 'src/window/camera_window.dart';

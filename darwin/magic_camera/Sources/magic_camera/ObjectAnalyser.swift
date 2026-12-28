@@ -14,16 +14,32 @@ struct ObjectsFound {
 
   /// `neural`, `graphics` or `processor`.
   let unit: String
+
+  /// How the frame links to earlier ones, for a detector that follows.
+  var followed: Followed?
+}
+
+struct Followed {
+  let frame: FrameLinks
+
+  /// Of the grey copy, in pixels.
+  let width: Int
+  let height: Int
+
+  /// How long reading and linking took, in ms.
+  let took: Double
 }
 
 /// The app's own detection model. The picture is prepared here and not by Vision, whose default
 /// cuts its edges away.
 final class ObjectAnalyser: Analyser {
   private let model: Fallback<MLComputeUnits, ObjectModel>
+  private let memory: FrameMemory?
 
   /// Tries all units, then the graphics chip without the neural engine, then the processor, each
   /// with one picture.
-  init(load: @escaping (MLComputeUnits) throws -> MLModel) throws {
+  init(memory: FrameMemory? = nil, load: @escaping (MLComputeUnits) throws -> MLModel) throws {
+    self.memory = memory
     model = try Fallback([.all, .cpuAndGPU, .cpuOnly]) { units in
       let model = try ObjectModel(load(units))
       _ = try model.find(.blank())
@@ -40,7 +56,18 @@ final class ObjectAnalyser: Analyser {
         },
         scores: found.map { $0.score },
         indices: found.map { Int32(clamping: $0.index) },
-        took: took, unit: Self.name(of: model.unit)))
+        took: took, unit: Self.name(of: model.unit), followed: try follow(picture)))
+  }
+
+  private func follow(_ picture: Picture) throws -> Followed? {
+    guard let memory = memory, case .frame(let buffer) = picture else { return nil }
+
+    let started = DispatchTime.now().uptimeNanoseconds
+    let grey = try SignalAnalyser.grey(of: buffer, side: featureSide)
+    let frame = memory.add(FeatureReader.read(grey), width: grey.width, height: grey.height)
+    return Followed(
+      frame: frame, width: grey.width, height: grey.height,
+      took: Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6)
   }
 
   /// What the model was asked to run on. Core ML may still place single operations elsewhere.

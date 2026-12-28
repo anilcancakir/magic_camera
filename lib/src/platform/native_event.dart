@@ -47,6 +47,9 @@ class NativeReading {
     this.unit,
     this.signals,
     this.issue,
+    this.at,
+    this.link,
+    this.scripted,
   });
 
   /// The key of the `DetectorRequest`.
@@ -64,9 +67,74 @@ class NativeReading {
 
   final CameraSignals? signals;
 
+  /// When the camera took the frame, on the camera's own clock.
+  final Duration? at;
+
+  /// How the frame links to earlier ones, for objects that are tracked.
+  final NativeLink? link;
+
+  /// Tracks as a test says them, which only `FakeCamera` reports.
+  final ScriptedTracks? scripted;
+
   /// Why the detector could not look at a stored picture. A running camera
   /// reports that with [NativeDetectorIssue] instead.
   final DetectorIssue? issue;
+}
+
+/// The links of one analysed frame.
+class NativeLink {
+  const NativeLink({
+    required this.frame,
+    required this.isKey,
+    required this.size,
+    required this.took,
+    this.links = const <int, Float32List>{},
+    this.dropped,
+  });
+
+  /// The key frame that is not kept any more from this one on, null for none.
+  final int? dropped;
+
+  /// The number of the frame, never used twice.
+  final int frame;
+
+  /// Whether it is kept to find things again.
+  final bool isKey;
+
+  /// Of the upright picture at the scale the points were found at, in pixels.
+  final Size size;
+
+  /// How long reading and linking took.
+  final Duration took;
+
+  /// From an earlier frame, by its number, to this one: x, y there and x, y
+  /// here for every point.
+  final Map<int, Float32List> links;
+}
+
+/// What `FakeCamera.seeTracks` and `joinTracks` say.
+class ScriptedTracks {
+  const ScriptedTracks(this.tracks, {this.joins = const <(int, int)>[]});
+
+  final List<CameraTrack> tracks;
+
+  /// As `(kept, gone)`.
+  final List<(int, int)> joins;
+}
+
+/// A marked surface as a test says it, which only `FakeCamera` reports: null
+/// [points] when it is lost.
+class NativeSurface extends NativeEvent {
+  const NativeSurface(
+    super.id, {
+    required this.surface,
+    this.points,
+    this.confidence = 1,
+  });
+
+  final int surface;
+  final List<Offset>? points;
+  final double confidence;
 }
 
 class NativeFrame extends NativeEvent {

@@ -39,6 +39,7 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 11. `ObjectDetector` (boxes) and `SignalDetector` (sharpness, motion) run on Android and Apple only. Their frames do not notify `state`: listen to `ObjectsSeen` and `SignalsRead`. An `ObjectDetector` needs non-empty `labels`; Apple takes `.mlmodel` or `.mlpackage.tar` (`COPYFILE_DISABLE=1 tar --format ustar` of the folder), Android `.tflite` with `float32` output `1, N, 6+`. A warm device runs it less often unless `slowWhenHot: false`.
 12. A `ModelDetector` is a classifier: `.mlmodel` on Apple, `.tflite` on Android and web. Give `ModelDetector.labels` when the file carries no class names, or every label has an empty name and only its `index`.
 13. In tests use `testWidgets` with `pump`, and `tearDown(Camera.unfake)`.
+14. Ids over time need `ObjectDetector(follow: true)`; put widgets on them with `CameraTracks` inside the `CameraView` builder, and add a `SignalDetector` so they move between detections. Keep the detector object in a field: a new one starts new ids. Handle `TracksJoined` by moving your data from `gone` to `kept`, and `await session.joinTracks()` when filming ends. `session.follow(SurfaceMark(points))` follows a flat, textured surface and needs such a detector running.
 
 ## Recipes
 

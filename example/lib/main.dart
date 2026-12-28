@@ -253,6 +253,11 @@ class _SessionDemoState extends State<SessionDemo> {
       RecordingInterrupted(:final file) =>
         'Recording interrupted: ${file?.name ?? 'no playable file'}',
       HeatChanged(:final CameraHeat heat) => 'Heat: ${heat.name}',
+      TrackConfirmed(:final CameraTrack track) => 'Confirmed: ${track.id}',
+      TrackLeft(:final CameraTrack track) => 'Out of view: ${track.id}',
+      TracksJoined(:final int kept, :final int gone) => '$gone is $kept',
+      SurfaceSeen(:final int id) => 'Surface $id seen.',
+      SurfaceLost(:final int id) => 'Surface $id lost.',
       ObjectsSeen() || SignalsRead() || FrameSampled() => '',
     });
   }

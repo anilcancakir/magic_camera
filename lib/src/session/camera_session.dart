@@ -11,6 +11,8 @@ import '../detectors/camera_detector.dart';
 import '../detectors/camera_result.dart';
 import '../platform/camera_platform.dart';
 import '../platform/native_event.dart';
+import '../tracking/point_link.dart';
+import '../tracking/surface.dart';
 import '../window/camera_viewport.dart';
 import '../window/camera_window.dart';
 import 'auto_capture.dart';
@@ -20,6 +22,8 @@ import 'camera_phase.dart';
 import 'camera_state.dart';
 import 'detector_runner.dart';
 import 'heat_rule.dart';
+import 'motion_trail.dart';
+import 'object_follower.dart';
 
 typedef _SessionView = ({RenderBox box, BoxFit fit, bool mirrored});
 
@@ -90,6 +94,15 @@ class CameraSession {
 
   List<DetectorRunner> _runners = <DetectorRunner>[];
   int _lastKey = 0;
+
+  /// Of tracks and of followed surfaces: none is used twice.
+  int _lastTrack = 0;
+  int _lastSurface = 0;
+
+  /// The joining of tracks that waits for its next portion.
+  Timer? _joining;
+
+  final MotionTrail _trail = MotionTrail();
 
   /// The device as of the last [start].
   CameraHub? _hub;
@@ -170,6 +183,7 @@ class CameraSession {
     if (_isDisposed) return _closed;
 
     _isDisposed = true;
+    _joining?.cancel();
     _letGo(keepRecording: false);
     unawaited(_events.close());
     _state.dispose();
@@ -218,6 +232,15 @@ class CameraSession {
 
     _lens = lens;
     _cameraId = cameraId;
+    // What another camera sees has nothing to do with what this one saw.
+    final List<int> forgotten = <int>[
+      for (final DetectorRunner runner in _runners)
+        ...?runner.follower?.restart(),
+    ];
+    _refresh();
+    for (final int id in forgotten) {
+      _emit(SurfaceLost(id));
+    }
     if (_run == null) return;
 
     _drop();
@@ -248,7 +271,7 @@ class CameraSession {
     // 3. From here on the opening has a name, and may be dropped at any time.
     final CameraRun run = _run = hub.begin(_hear);
     for (final DetectorRunner runner in _runners) {
-      runner.restart();
+      runner.restart().map(SurfaceLost.new).forEach(_emit);
     }
     _become(const CameraOpening());
 
@@ -436,8 +459,9 @@ class CameraSession {
     _isCapturing = false;
     _heat = CameraHeat.normal;
     _heatRule.reset();
+    _trail.clear();
     for (final DetectorRunner runner in _runners) {
-      runner.clear();
+      runner.clear().map(SurfaceLost.new).forEach(_emit);
     }
     _watchHold();
     run.end();
@@ -489,9 +513,8 @@ class CameraSession {
     );
     if (runner.isMuted == muted) return;
 
-    runner
-      ..isMuted = muted
-      ..restart();
+    runner.isMuted = muted;
+    runner.restart().map(SurfaceLost.new).forEach(_emit);
     _watchHold();
     _refresh();
     await _changeDetectors();
@@ -512,10 +535,16 @@ class CameraSession {
     _runners = <DetectorRunner>[
       for (final CameraDetector detector
           in Set<CameraDetector>.identity()..addAll(detectors))
-        before.remove(detector) ?? DetectorRunner(detector, '${++_lastKey}'),
+        before.remove(detector) ??
+            DetectorRunner(
+              detector,
+              '${++_lastKey}',
+              nextId: () => ++_lastTrack,
+            ),
     ];
     for (final DetectorRunner removed in before.values) {
-      removed.clear();
+      removed.clear().map(SurfaceLost.new).forEach(_emit);
+      removed.follower?.surfaces.clear();
     }
   }
 
@@ -586,6 +615,16 @@ class CameraSession {
         final CameraDetector? detector = _running(event.detector)?.detector;
         if (detector is! FrameSampler) return;
         _emit(FrameSampled(detector, event.bytes, event.size));
+      case NativeSurface():
+        final List<Offset>? points = event.points;
+        for (final DetectorRunner runner in _runners) {
+          runner.follower?.surfaces.say(event.surface, isSeen: points != null);
+        }
+        _emit(
+          points == null
+              ? SurfaceLost(event.surface)
+              : SurfaceSeen(event.surface, points, event.confidence),
+        );
     }
   }
 
@@ -607,7 +646,9 @@ class CameraSession {
     if (runner == null || runner.issue == event.issue) return;
 
     runner.issue = event.issue;
-    if (event.issue != null) runner.clear();
+    if (event.issue != null) {
+      runner.clear().map(SurfaceLost.new).forEach(_emit);
+    }
     _watchHold();
     _refresh();
     _emit(DetectorIssueChanged(runner.detector, event.issue));
@@ -618,10 +659,24 @@ class CameraSession {
     if (runner == null) return;
 
     final bool wasPresent = runner.status.isPresent;
+    final Set<int> pins = runner.follower?.surfaces.pins ?? const <int>{};
     final List<CameraEvent> events = runner.hear(
       reading,
       isInWindow: _isInWindow,
+      mayStart: _isTrusted(reading.at),
     );
+    // Each signal detector measures motion since its own last frame, so the
+    // trail follows one of them.
+    final DetectorRunner? source = _runners
+        .where(
+          (DetectorRunner runner) =>
+              runner.detector is SignalDetector && !runner.isMuted,
+        )
+        .firstOrNull;
+    if (reading.signals case final CameraSignals signals
+        when identical(runner, source)) {
+      if (reading.at case final Duration at) _trail.add(signals, at);
+    }
 
     // Every frame says something, and only its event tells: a listener of the
     // state is not rebuilt for it.
@@ -630,7 +685,12 @@ class CameraSession {
         _heatRule.ran(runner.status.took!);
       }
       _state.keep(_snapshot());
-      return events.forEach(_emit);
+      events.forEach(_emit);
+      if (runner.follower case final ObjectFollower follower) {
+        if (!setEquals(pins, follower.surfaces.pins)) _pin(follower);
+        _scheduleJoining();
+      }
+      return;
     }
 
     // Most frames show nothing and change nothing.
@@ -639,6 +699,164 @@ class CameraSession {
     _watchHold();
     _refresh();
     events.forEach(_emit);
+  }
+
+  /// Whether a new track may begin on the frame taken at [at]: not on a
+  /// blurred one, nor in a swing too fast to read.
+  bool _isTrusted(Duration? at) {
+    final CameraSignals? signals = _trail.signals;
+    final Duration? latest = _trail.latest;
+    if (signals == null || latest == null || at == null) return true;
+    if ((at - latest).abs() > const Duration(milliseconds: 500)) return true;
+
+    final bool isBlurred =
+        signals.brightness >= CameraSignals.darkLimit &&
+        signals.sharpness < CameraSignals.blurLimit;
+
+    // The limit is for signals 100 ms apart.
+    final Duration? step = _trail.step;
+    final double limit = step == null
+        ? CameraSignals.fastLimit
+        : CameraSignals.fastLimit * step.inMicroseconds / 100000;
+
+    return !isBlurred &&
+        signals.motion.sideways.abs() <= limit &&
+        signals.motion.up.abs() <= limit;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tracks and surfaces
+  // ---------------------------------------------------------------------------
+
+  /// Looks once more, with everything seen so far, for ids that are one thing,
+  /// as when the filming ends. `TracksJoined` tells what it finds.
+  ///
+  /// The same work runs in portions between frames, so there is mostly little
+  /// left.
+  Future<void> joinTracks() async {
+    _checkAlive();
+    for (final DetectorRunner runner in _runners) {
+      final ObjectFollower? follower = runner.follower;
+      if (follower == null) continue;
+
+      await _join(follower);
+      follower.judgeAgain();
+      await _join(follower);
+    }
+  }
+
+  /// Does the joining that waits, and lets frames through between portions.
+  Future<void> _join(ObjectFollower follower) async {
+    while (follower.hasWork && !_isDisposed) {
+      _tell(follower.join(_joinPortion));
+      if (follower.hasWork) await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  /// Small pieces of work, far under a frame's time together.
+  static const int _joinPortion = 16;
+
+  void _scheduleJoining() {
+    if (_joining != null ||
+        !_runners.any((runner) => runner.follower?.hasWork ?? false)) {
+      return;
+    }
+
+    _joining = Timer(Duration.zero, () {
+      _joining = null;
+      for (final DetectorRunner runner in _runners) {
+        final ObjectFollower? follower = runner.follower;
+        if (follower != null && follower.hasWork) {
+          _tell(follower.join(_joinPortion));
+        }
+      }
+      _scheduleJoining();
+    });
+  }
+
+  void _tell(List<CameraEvent> events) {
+    if (events.isEmpty) return;
+
+    _state.keep(_snapshot());
+    events.forEach(_emit);
+  }
+
+  /// Follows the flat surface marked in the current picture, and answers its
+  /// id. Every analysed frame then brings `SurfaceSeen` while it is found, and
+  /// `SurfaceLost` once when it is not.
+  ///
+  /// It needs an `ObjectDetector` with `follow: true`, whose frames carry it,
+  /// and throws a [StateError] without one or before its first frame since it
+  /// last started, and an [ArgumentError] for fewer than three points.
+  int follow(SurfaceMark mark) {
+    _checkAlive();
+    if (mark.points.length < 3) {
+      throw ArgumentError.value(mark.points.length, 'mark', 'Three points');
+    }
+    final DetectorRunner runner = _runners.firstWhere(
+      (DetectorRunner runner) => runner.follower?.lastFrame != null,
+      orElse: () => throw StateError(
+        'A surface needs a frame of an ObjectDetector with follow: true.',
+      ),
+    );
+    final ObjectFollower follower = runner.follower!;
+    final ({int frame, FrameSize size}) frame = follower.lastFrame!;
+    // The mark is on the picture as it is now, which moved since that frame.
+    final PictureMove move = runner.seenAt == null
+        ? stillPicture
+        : _trail.since(runner.seenAt!);
+    final int id = ++_lastSurface;
+    follower.surfaces.add(id, frame.frame, frame.size, <Spot>[
+      for (final Offset point in mark.points)
+        (
+          x: (point.dx - move.shift.dx) / move.scale,
+          y: (point.dy - move.shift.dy) / move.scale,
+        ),
+    ]);
+    _pin(follower);
+
+    return id;
+  }
+
+  /// Stops following [surface], without a `SurfaceLost`.
+  void unfollow(int surface) {
+    _checkAlive();
+    for (final DetectorRunner runner in _runners) {
+      final ObjectFollower? follower = runner.follower;
+      if (follower == null || follower.surfaces.isEmpty) continue;
+
+      follower.surfaces.remove(surface);
+      _pin(follower);
+    }
+  }
+
+  void _pin(ObjectFollower follower) {
+    final CameraRun? run = _run;
+    if (run == null || _picture == null) return;
+
+    // A camera that just closed keeps what it has; why it closed is reported.
+    unawaited(
+      run.platform
+          .pin(run.id, follower.memory, follower.surfaces.pins.toList())
+          .onError<CameraException>((_, _) {}),
+    );
+  }
+
+  /// How the picture moved since the frame taken at [at], and [ahead] of the
+  /// newest signals.
+  @internal
+  PictureMove motionSince(Duration at, {Duration ahead = Duration.zero}) =>
+      _trail.since(at, ahead: ahead);
+
+  /// When the frame was taken that [detector] found its tracks in, null before
+  /// the first.
+  @internal
+  Duration? seenAt(CameraDetector detector) {
+    for (final DetectorRunner runner in _runners) {
+      if (identical(runner.detector, detector)) return runner.seenAt;
+    }
+
+    return null;
   }
 
   /// Null for a detector that was removed or muted while a report about it was
@@ -1004,6 +1222,22 @@ class CameraSession {
       picture: picture.size,
       fit: view.fit,
       mirrored: view.mirrored,
+    );
+  }
+
+  /// [viewport] for a box of [view] that lies exactly over the last view, which
+  /// may ask while it is laid out: no other box is measured.
+  @internal
+  CameraViewport? viewportOf(Size view) {
+    final _SessionView? shown = _views.lastOrNull;
+    final CameraPicture? picture = _picture;
+    if (shown == null || picture == null || view.isEmpty) return null;
+
+    return CameraViewport(
+      view: view,
+      picture: picture.size,
+      fit: shown.fit,
+      mirrored: shown.mirrored,
     );
   }
 

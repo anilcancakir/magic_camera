@@ -165,6 +165,10 @@ class WebCameraPlatform implements CameraPlatform {
   Future<void> setDetectors(int id, List<DetectorRequest> detectors) async =>
       _open(id).setDetectors(detectors);
 
+  /// No detector follows in a browser.
+  @override
+  Future<void> pin(int id, int follow, List<int> frames) async {}
+
   @override
   Future<void> set(
     int id, {

@@ -252,7 +252,7 @@ let issues = DispatchSemaphore(value: 0)
 var issue: String?
 let broken = RunningDetector(
   settings("model", ["asset": "none.mlmodel"]), factory: factory,
-  onFinding: { _, _ in },
+  onFinding: { _, _, _ in },
   onIssue: {
     issue = $1
     issues.signal()
@@ -263,7 +263,7 @@ check(issue == "modelFailed", "a model that does not load says so", "\(broken.se
 let findings = DispatchSemaphore(value: 0)
 let sampler = RunningDetector(
   settings("frames", ["maxSide": 100, "quality": 50]), factory: factory,
-  onFinding: { _, finding in
+  onFinding: { _, finding, _ in
     if case .frame(let picture) = finding, picture.width == 100, picture.height == 50 {
       findings.signal()
     }

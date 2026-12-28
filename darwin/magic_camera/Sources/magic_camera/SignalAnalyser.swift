@@ -31,7 +31,7 @@ final class SignalAnalyser: Analyser {
   }
 
   /// The frames are BGRA.
-  private static func grey(of buffer: CVPixelBuffer, side: Int) throws -> Grey {
+  static func grey(of buffer: CVPixelBuffer, side: Int) throws -> Grey {
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddress(buffer) else {

@@ -49,6 +49,10 @@ abstract interface class CameraPlatform {
   /// running.
   Future<void> setDetectors(int id, List<DetectorRequest> detectors);
 
+  /// Has the frame memory [follow] keep [frames] and link every new frame to
+  /// them, until the next call for it.
+  Future<void> pin(int id, int follow, List<int> frames);
+
   /// Changes what is not null. [focus] is a point of the upright, unmirrored
   /// picture, from 0 to 1.
   Future<void> set(
@@ -148,6 +152,7 @@ class DetectorRequest {
     this.asset,
     this.maxSide,
     this.quality,
+    this.follow,
   });
 
   /// Names the detector in every report.
@@ -167,14 +172,23 @@ class DetectorRequest {
   final int? maxSide;
   final int? quality;
 
+  /// For objects that are tracked: the number of the frame memory that links
+  /// the frames. It stays over openings, and another one starts anew.
+  final int? follow;
+
   /// The same detector run at another interval.
-  DetectorRequest withEvery(Duration every) => DetectorRequest(
+  DetectorRequest withEvery(Duration every) => _with(every: every);
+
+  DetectorRequest following(int memory) => _with(follow: memory);
+
+  DetectorRequest _with({Duration? every, int? follow}) => DetectorRequest(
     key: key,
     kind: kind,
-    every: every,
+    every: every ?? this.every,
     formats: formats,
     asset: asset,
     maxSide: maxSide,
     quality: quality,
+    follow: follow ?? this.follow,
   );
 }

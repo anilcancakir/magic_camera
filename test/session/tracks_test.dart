@@ -205,6 +205,51 @@ void main() {
       await session.dispose();
     });
 
+    testWidgets('reads motion from one of two signal detectors', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(
+          detect: <CameraDetector>[
+            _things,
+            _signals,
+            SignalDetector(every: const Duration(milliseconds: 250)),
+          ],
+        ),
+      );
+      await tester.pump();
+      final List<String> keys = <String>[
+        for (final Map<Object?, Object?> detector
+            in (native.lastOf('open')['detectors']! as List<Object?>)
+                .cast<Map<Object?, Object?>>())
+          if (detector['kind'] == 'signals') detector['key']! as String,
+      ];
+      // The second one measures over its own, longer time.
+      for (final (String key, int at, double sideways)
+          in <(String, int, double)>[
+            (keys.first, 500, 0),
+            (keys.last, 550, 0.06),
+          ]) {
+        await native.report('result', <String, Object?>{
+          'id': native.lastId,
+          'detector': key,
+          'sharpness': 0.9,
+          'brightness': 0.5,
+          'sideways': sideways,
+          'up': 0,
+          'scale': 1,
+          'confidence': 1,
+          'frames': 1,
+          'at': at,
+        });
+      }
+
+      await see(tester, _linked(1, boxes: <Rect>[_left]));
+      expect(session.state.value.of(_things).tracks, hasLength(1));
+
+      await session.dispose();
+    });
+
     testWidgets('judges a fast swing by the time between two signals', (
       WidgetTester tester,
     ) async {
@@ -366,6 +411,24 @@ void main() {
       await tester.pump();
 
       expect(session.state.value.of(_things).tracks, isEmpty);
+      expect(events.whereType<TrackConfirmed>(), hasLength(1));
+
+      await session.dispose();
+    });
+
+    testWidgets('keeps the tracks over a mute', (WidgetTester tester) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_things]),
+      );
+      await tester.pump();
+      camera.seeTracks(<int, Rect>{1: _left});
+
+      await session.mute(_things);
+      await session.mute(_things, muted: false);
+      camera.seeTracks(const <int, Rect>{});
+      await tester.pump();
+
+      expect(session.state.value.of(_things).tracks.single.id, 1);
       expect(events.whereType<TrackConfirmed>(), hasLength(1));
 
       await session.dispose();

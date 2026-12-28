@@ -665,7 +665,16 @@ class CameraSession {
       isInWindow: _isInWindow,
       mayStart: _isTrusted(reading.at),
     );
-    if (reading.signals case final CameraSignals signals) {
+    // Each signal detector measures motion since its own last frame, so the
+    // trail follows one of them.
+    final DetectorRunner? source = _runners
+        .where(
+          (DetectorRunner runner) =>
+              runner.detector is SignalDetector && !runner.isMuted,
+        )
+        .firstOrNull;
+    if (reading.signals case final CameraSignals signals
+        when identical(runner, source)) {
       if (reading.at case final Duration at) _trail.add(signals, at);
     }
 

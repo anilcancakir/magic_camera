@@ -290,8 +290,15 @@ class _FakePlatform implements CameraPlatform {
     final Set<int> follows = <int>{
       for (final DetectorRequest detector in detectors) ?detector.follow,
     };
-    if (!follows.containsAll(_follows)) _tracks.clear();
-    if (follows.isNotEmpty) _follows = follows;
+    // None is asked for while a detector is muted, which forgets nothing.
+    if (follows.isEmpty) return;
+
+    if (follows.intersection(_follows).isEmpty) {
+      _tracks.clear();
+      _follows = follows;
+    } else {
+      _follows = _follows.union(follows);
+    }
   }
 
   /// What waits for [openingTime], null once it was closed.

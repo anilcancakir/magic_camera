@@ -237,7 +237,7 @@ The code scanner and classifiers of Android are ML Kit libraries, the object det
 | `magic_camera.model` | `false` | `ModelDetector` with your `.tflite` |
 | `magic_camera.objects` | `false` | `ObjectDetector` with your `.tflite` (LiteRT) |
 
-A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone.
+A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64.
 
 ## Permissions
 

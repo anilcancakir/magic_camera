@@ -170,6 +170,12 @@ let decoded2 = decodeDetections(count: rows.count, letterbox: square) { rows[$0]
 check(
   decoded2.map { $0.index } == [2, 1],
   "rows under the floor and empty boxes are left out, the surest first", "\(decoded2)")
+let classes: [Float] = [.nan, .infinity, 1e20, 2]
+check(
+  decodeDetections(count: classes.count, letterbox: square) { row, column in
+    column == 5 ? classes[row] : [0, 0, 10, 10, 0.9][column]
+  }.map { $0.index } == [2],
+  "a row whose class is no number is left out")
 let wideInput = Letterbox(width: 1920, height: 1080, inputWidth: 640, inputHeight: 640)
 check(
   wideInput.content == CGRect(x: 0, y: 140, width: 640, height: 360)

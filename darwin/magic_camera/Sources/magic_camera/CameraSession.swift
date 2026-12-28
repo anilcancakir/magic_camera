@@ -226,12 +226,13 @@ final class CameraSession {
       guard let self = self, self.phase == .live else { return }
       self.report("heat", ["heat": Senses.heat])
     }
+    // Apple posts the notification only to a process that has read the state before it listens.
+    tell()
     let notices = Notices()
     notices.listen(ProcessInfo.thermalStateDidChangeNotification) { _ in
       DispatchQueue.main.async(execute: tell)
     }
     heatNotices = notices
-    tell()
   }
 
   private var picture: [String: Any?] {

@@ -73,7 +73,7 @@ internal class ObjectReader(
         file: ByteBuffer,
         unit: String,
     ) {
-        private val delegate = if (unit == "graphics") GpuDelegate() else null
+        private val delegate = if (unit == "graphics") graphics() else null
 
         private val interpreter: Interpreter
 
@@ -116,6 +116,14 @@ internal class ObjectReader(
                 throw error
             }
         }
+
+        /** A library that does not load is an `Error`, which must not keep the processor from its turn. */
+        private fun graphics(): GpuDelegate =
+            try {
+                GpuDelegate()
+            } catch (error: LinkageError) {
+                throw IllegalStateException("The graphics library does not load.", error)
+            }
 
         /** The things in [bitmap], and how long the model ran in ms. */
         fun find(bitmap: Bitmap): Pair<List<Found>, Double> {

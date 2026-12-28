@@ -21,6 +21,9 @@ class HeatRule {
 
   CameraHeat _told = CameraHeat.normal;
   CameraHeat _applied = CameraHeat.normal;
+
+  /// The hottest told since [_cooled] started.
+  CameraHeat _hottest = CameraHeat.normal;
   bool _hasHeat = false;
   Timer? _cooled;
 
@@ -48,7 +51,7 @@ class HeatRule {
     if (!_hasHeat) {
       _hasHeat = true;
       final bool wasSlow = _isSlow;
-      _forgetRuns();
+      forgetRuns();
       if (wasSlow) _onChange();
     }
     _told = heat;
@@ -57,12 +60,21 @@ class HeatRule {
       _cooled?.cancel();
       _cooled = null;
       _apply(heat);
-    } else {
-      _cooled ??= Timer(_cooling, () {
-        _cooled = null;
-        _apply(_told);
-      });
+    } else if (_cooled == null) {
+      _cool();
+    } else if (heat.index > _hottest.index) {
+      _hottest = heat;
     }
+  }
+
+  /// Comes down to the hottest of the next 30 seconds, and goes on while less is told.
+  void _cool() {
+    _hottest = _told;
+    _cooled = Timer(_cooling, () {
+      _cooled = null;
+      _apply(_hottest);
+      if (_told.index < _applied.index) _cool();
+    });
   }
 
   void _apply(CameraHeat heat) {
@@ -103,7 +115,8 @@ class HeatRule {
     }
   }
 
-  void _forgetRuns() {
+  /// The times measured so far stop counting, as when the models change.
+  void forgetRuns() {
     _judging?.cancel();
     _judging = null;
     _runs.clear();
@@ -119,6 +132,6 @@ class HeatRule {
     _told = CameraHeat.normal;
     _applied = CameraHeat.normal;
     _hasHeat = false;
-    _forgetRuns();
+    forgetRuns();
   }
 }

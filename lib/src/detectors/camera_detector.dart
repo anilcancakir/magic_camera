@@ -1,3 +1,5 @@
+import 'dart:ui' show Rect;
+
 import 'package:flutter/foundation.dart';
 
 import '../platform/camera_platform.dart';
@@ -352,11 +354,17 @@ class ObjectDetector extends CameraDetector {
   }
 
   /// The objects of [reading] that reach [threshold], named, the surest first.
+  /// Only those whose bounds [isInside] takes count towards [most].
   @internal
-  List<CameraObject> objectsIn(NativeReading reading) {
+  List<CameraObject> objectsIn(
+    NativeReading reading, {
+    bool Function(Rect bounds)? isInside,
+  }) {
     final List<CameraObject> sure = <CameraObject>[
       for (final CameraObject object in reading.objects)
-        if (object.confidence >= threshold) _named(object),
+        if (object.confidence >= threshold &&
+            (isInside?.call(object.bounds) ?? true))
+          _named(object),
     ]..sort((a, b) => b.confidence.compareTo(a.confidence));
 
     return sure.take(most).toList();

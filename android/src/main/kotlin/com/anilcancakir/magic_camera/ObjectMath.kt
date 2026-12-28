@@ -1,5 +1,6 @@
 package com.anilcancakir.magic_camera
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -11,6 +12,8 @@ private const val LEAST_SCORE = 0.05f
 
 /** A box that covers a better one by more than this is the same thing again. */
 private const val MOST_OVERLAP = 0.7
+
+private const val MOST_CLASS = 1e9f
 
 /** The grey around a picture that does not fill the model's input. */
 internal const val LETTERBOX_GREY = 114
@@ -94,7 +97,11 @@ internal fun decodeDetections(
             val box = letterbox.boxOf(rows[at], rows[at + 1], rows[at + 2], rows[at + 3])
             if (!(box.width > 0 && box.height > 0)) return@mapNotNull null
 
-            Found(box, min(score, 1f), rows[at + 5].roundToInt())
+            val index = rows[at + 5]
+            // A class that is no number, or past what an index holds, spoils its own row only.
+            if (!(abs(index) < MOST_CLASS)) return@mapNotNull null
+
+            Found(box, min(score, 1f), index.roundToInt())
         }
 
     return withoutOverlaps(found)
@@ -126,7 +133,8 @@ internal fun overlap(
 /**
  * A model on the first of [units] that runs it. [open] loads it there and tries it once, and
  * throws where it cannot: some graphics chips load a model and fail on its first run. A model that
- * starts to fail later moves to the next unit once. Used on one thread.
+ * starts to fail later moves to the next unit once; where there is none, it stays and is run again
+ * when asked again. Used on one thread.
  */
 internal class Fallback<U, M>(
     private val units: List<U>,
@@ -145,14 +153,13 @@ internal class Fallback<U, M>(
 
     fun <R> run(use: (M) -> R): R =
         try {
-            use(current ?: throw IllegalStateException("The model failed."))
+            use(current!!)
         } catch (error: RuntimeException) {
-            if (hasMoved) throw error
+            if (hasMoved || index == units.lastIndex) throw error
             hasMoved = true
-            current?.let(close)
-            current = null
-            if (index + 1 > units.lastIndex) throw error
+            val before = current!!
             openFrom(index + 1)
+            close(before)
             use(current!!)
         }
 

@@ -10,6 +10,7 @@ private let leastScore: Float = 0.05
 
 /// A box that covers a better one by more than this is the same thing again.
 private let mostOverlap = 0.7
+private let mostClass: Float = 1e9
 
 /// One thing the model found, its `box` from 0 to 1 in the picture it was asked about.
 struct Found: Equatable {
@@ -59,7 +60,8 @@ func decodeDetections(count: Int, letterbox: Letterbox, value: (Int, Int) -> Flo
 
     let box = letterbox.box(value(row, 0), value(row, 1), value(row, 2), value(row, 3))
     let index = value(row, 5)
-    guard box.width > 0, box.height > 0, index.isFinite else { continue }
+    // A class that is no number, or past what an index holds, spoils its own row only.
+    guard box.width > 0, box.height > 0, abs(index) < mostClass else { continue }
 
     found.append(Found(box: box, score: min(score, 1), index: Int(index.rounded())))
   }

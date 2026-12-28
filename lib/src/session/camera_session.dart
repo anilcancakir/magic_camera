@@ -80,7 +80,9 @@ class CameraSession {
 
   late final _StateNotifier _state;
   late final HeatRule _heatRule = HeatRule(() {
-    unawaited(_changeDetectors());
+    // A camera that just closed takes no new pace. Why it closed is reported,
+    // and the next opening brings the detectors.
+    unawaited(_changeDetectors().onError<CameraException>((_, _) {}));
   });
   CameraHeat _heat = CameraHeat.normal;
   final StreamController<CameraEvent> _events =
@@ -463,7 +465,10 @@ class CameraSession {
   /// list before and after runs on undisturbed.
   Future<void> setDetectors(List<CameraDetector> detectors) async {
     _checkAlive();
+    final Set<CameraDetector> models = _models;
     _useDetectors(detectors);
+    // A time measured on other models says nothing about these.
+    if (!setEquals(models, _models)) _heatRule.forgetRuns();
     _watchHold();
     _refresh();
     await _changeDetectors();
@@ -491,6 +496,11 @@ class CameraSession {
     _refresh();
     await _changeDetectors();
   }
+
+  Set<CameraDetector> get _models => <CameraDetector>{
+    for (final DetectorRunner runner in _runners)
+      if (runner.detector case final ObjectDetector detector) detector,
+  };
 
   void _useDetectors(List<CameraDetector> detectors) {
     final Map<CameraDetector, DetectorRunner> before =

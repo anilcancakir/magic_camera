@@ -58,6 +58,9 @@ internal class Detectors(
     /** Apart from the analysis thread, which every other detector waits for. */
     private val signals: Executor = singleThread("magic_camera signals")
 
+    /** Apart too: a model takes seconds to load. */
+    private val models: Executor = singleThread("magic_camera models")
+
     val isEmpty: Boolean get() = running.isEmpty()
 
     /** Runs [specs]. A detector that is the same as before, however often, keeps running. */
@@ -154,14 +157,16 @@ internal class Detectors(
                 frame.release()
             }
             val onRead: (Reading) -> Unit = { reading -> main.post { finish(reading, Box.WHOLE) } }
-            try {
-                Readers.objects.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
-                    reader.read(Picture.Photo(upright), done)
+            models.execute {
+                try {
+                    Readers.objects.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
+                        reader.read(Picture.Photo(upright), done)
+                    }
+                } catch (error: IOException) {
+                    onRead(Reading.Failed(error))
+                } catch (error: RuntimeException) {
+                    onRead(Reading.Failed(error))
                 }
-            } catch (error: IOException) {
-                onRead(Reading.Failed(error))
-            } catch (error: RuntimeException) {
-                onRead(Reading.Failed(error))
             }
         }
 

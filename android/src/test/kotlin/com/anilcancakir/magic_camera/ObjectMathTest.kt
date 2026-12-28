@@ -63,6 +63,19 @@ class ObjectMathTest {
     }
 
     @Test
+    fun `a row whose class is no number is left out`() {
+        val rows =
+            floatArrayOf(
+                0f, 0f, 10f, 10f, 0.9f, Float.NaN,
+                20f, 20f, 30f, 30f, 0.9f, Float.POSITIVE_INFINITY,
+                40f, 40f, 50f, 50f, 0.9f, 1e20f,
+                60f, 60f, 70f, 70f, 0.9f, 2f,
+            )
+
+        assertEquals(listOf(2), decodeDetections(rows, 6, Letterbox(100, 100, 100, 100)).map { it.index })
+    }
+
+    @Test
     fun `only a box that covers a better one by more than 0,7 goes, of any class`() {
         val best = Found(Box(0.0, 0.0, 0.5, 0.5), 0.9f, 0)
         val same = Found(Box(0.0, 0.0, 0.5, 0.45), 0.8f, 1)
@@ -114,6 +127,19 @@ class ObjectMathTest {
         assertEquals(true, made[0].isClosed)
         made[1].fails = true
         assertThrows(IllegalStateException::class.java) { fallback.run(Model::run) }
+    }
+
+    @Test
+    fun `a failed run on the last unit does not end the model`() {
+        val made = mutableListOf<Model>()
+        val fallback = Fallback(listOf("a"), { unit -> Model(unit).also(made::add) }, { it.isClosed = true })
+
+        made[0].fails = true
+        assertThrows(IllegalStateException::class.java) { fallback.run(Model::run) }
+        made[0].fails = false
+
+        assertEquals("a", fallback.run(Model::run))
+        assertEquals(false, made[0].isClosed)
     }
 
     @Test

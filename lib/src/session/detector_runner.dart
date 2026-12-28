@@ -59,10 +59,10 @@ class DetectorRunner {
     final ObjectDetector detector => <CameraEvent>[
       _seen = ObjectsSeen(
         detector,
-        <CameraObject>[
-          for (final CameraObject object in detector.objectsIn(reading))
-            if (isInWindow(detector.readWindow, object.bounds)) object,
-        ],
+        detector.objectsIn(
+          reading,
+          isInside: (Rect bounds) => isInWindow(detector.readWindow, bounds),
+        ),
         took: reading.took ?? Duration.zero,
         unit: reading.unit ?? ProcessingUnit.processor,
       ),

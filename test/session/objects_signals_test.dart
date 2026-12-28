@@ -167,6 +167,30 @@ void main() {
       await session.dispose();
     });
 
+    testWidgets('most counts only what is inside the window', (
+      WidgetTester tester,
+    ) async {
+      const ObjectDetector one = ObjectDetector(
+        apple: 'a',
+        android: 'a',
+        labels: <String>['cup'],
+        most: 1,
+        readWindow: CameraWindow.fraction(width: 0.5, height: 0.5),
+      );
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[one]),
+      );
+
+      camera.seeObjects(<CameraObject>[
+        _object(0, 0.9, bounds: const Rect.fromLTWH(0, 0, 0.1, 0.1)),
+        _object(0, 0.8),
+      ]);
+      await tester.pump();
+
+      expect(session.state.value.of(one).objects.single.confidence, 0.8);
+      await session.dispose();
+    });
+
     testWidgets('reads a stored photo, and refuses signals on one', (
       WidgetTester tester,
     ) async {
@@ -406,6 +430,67 @@ void main() {
       await tenSeconds(20);
       expect(sent('objects')['every'], 200);
 
+      await session.dispose();
+    });
+
+    testWidgets('cooling down passes through the step it was last at', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open();
+
+      await heat('critical');
+      await heat('serious');
+      await tester.pump(const Duration(seconds: 29));
+      await heat('normal');
+      await tester.pump(const Duration(seconds: 1));
+      expect(sent('objects')['every'], 500);
+      await tester.pump(const Duration(seconds: 30));
+      expect(sent('objects')['every'], 200);
+
+      await session.dispose();
+    });
+
+    testWidgets('a time measured on one model says nothing about another', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open();
+      await ran(20);
+      await tester.pump(const Duration(seconds: 10));
+
+      const ObjectDetector slower = ObjectDetector(
+        apple: 'slower.mlmodel',
+        android: 'slower.tflite',
+        labels: <String>['cup'],
+      );
+      await session.setDetectors(<CameraDetector>[slower, _signals]);
+      await native.report('result', <String, Object?>{
+        'id': native.lastId,
+        'detector':
+            (native.lastOf('setDetectors')['detectors']! as List<Object?>)
+                .cast<Map<Object?, Object?>>()
+                .first['key'],
+        'boxes': Float32List(0),
+        'scores': Float32List(0),
+        'indices': Int32List(0),
+        'took': 90.0,
+        'unit': 'graphics',
+      });
+      await tester.pump(const Duration(seconds: 10));
+
+      expect(sent('objects')['every'], 200);
+      await session.dispose();
+    });
+
+    testWidgets('a pace a closing camera refuses is not an error', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open();
+      native.errors['setDetectors'] = 'interrupted';
+
+      await heat('serious');
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
       await session.dispose();
     });
 

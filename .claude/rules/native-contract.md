@@ -17,6 +17,7 @@ Coordinates: normalised 0..1, origin top left, in the upright, unmirrored pictur
 |----------------|-----------|--------|
 | `reset` | none | null; first call of a Dart side, closes whatever is open, deletes unfinished recordings |
 | `cameras` | none | list of `{id, name, lens: front/back/external}`; asks no permission |
+| `device` | none | `{model, system, battery?}`, battery 0..1; asks no permission |
 | `permission` | `{kind: camera/microphone, ask: bool}` | `granted`, `denied`, `undetermined` |
 | `open` | `{id, cameraId?, lens, resolution: medium/high/max, detectors: [detector], video: bool, audio: bool}` | `picture`, once the first frame is there. Asks for the camera permission itself. Closes an open session first. `video` announces that recording may follow |
 | `close` | `{id}` | null, also for an id that is not current; the answer comes when the camera is released |
@@ -31,16 +32,21 @@ Coordinates: normalised 0..1, origin top left, in the upright, unmirrored pictur
 |----------------|-----------|---------|
 | `picture` | `{id, width, height, quarterTurns, mirrored}` | size or turn changed |
 | `result` | `{id, detector, codes: [{value, format, bounds, corners: [x, y, ...]}]}` or `{id, detector, labels: [{label, index, confidence}]}` | one per analysed frame, empty lists included; labels under 0.05 are left out |
+| `result` | `{id, detector, boxes: Float32List, scores: Float32List, indices: Int32List, took, unit: neural/graphics/processor}` | kind `objects`: left, top, width, height per object in `boxes`, the surest first, none under 0.05 or overlapping a surer one by more than 0.7 (IoU); `took` in ms |
+| `result` | `{id, detector, sharpness, brightness, sideways, up, scale, confidence, gravity: [x, y, z]?, lensAngle?, frames}` | kind `signals`; `frames` counts the camera's frames since the opening |
+| `heat` | `{id, heat: normal/light/serious/critical, headroom?}` | at the opening and every change (Android: also every 10 s from API 30); none under API 29 |
 | `frame` | `{id, detector, bytes, width, height}` | upright JPEG, for kind `frames` |
 | `detector` | `{id, detector, reason}` | why it does not run: `unsupportedPlatform`, `missingLibrary`, `modelFailed`, `pausedWhileRecording`; null when it runs again |
 | `interrupted` | `{id, reason}` | `inUse`, `background`, `multitasking`, `disconnected`, `failed`; the camera is already closed. Comes after `recorded` when a recording ran |
 | `resumable` | `{id}` | the cause of the last interruption is gone |
 | `recorded` | `{id, path, width, height, duration, reason}` | a recording ended by itself: `maxDuration`, `interrupted`; `path` is null when no playable file was left |
 
-- `detector`: `{key, kind: codes/labels/model/frames, every, formats?, asset?, maxSide?, quality?}`; `asset` is a Flutter asset key. Formats: `qr, ean13, ean8, upcA, upcE, code128, code39, code93, itf, codabar, dataMatrix, pdf417, aztec`. Asked for `upcA`, native also looks for EAN-13 and reports the format it was given; Dart normalises.
+- `detector`: `{key, kind: codes/labels/model/frames/objects/signals, every, formats?, asset?, maxSide?, quality?}`; `asset` is a Flutter asset key; `maxSide` is the grey copy's long side for `signals`. One that differs from a running one in `every` only keeps running (no reload). Formats: `qr, ean13, ean8, upcA, upcE, code128, code39, code93, itf, codabar, dataMatrix, pdf417, aztec`. Asked for `upcA`, native also looks for EAN-13 and reports the format it was given; Dart normalises.
 - `picture`: `{textureId, width, height, quarterTurns, mirrored, cameraId, lens, abilities: {torch, flash, focusPoint, focusLock, video, minZoom, maxZoom, minExposure, maxExposure}}`. Width and height are upright; `quarterTurns` are the clockwise turns Dart gives the texture (0 on Apple); `mirrored`: the texture itself is mirrored.
 - Errors: `denied`, `noCamera`, `inUse`, `microphoneDenied`, `unsupported`, `interrupted`, `busy`, `failed`. The message is for a log and holds no personal data.
 - Per detector one frame in flight; a frame that comes meanwhile is dropped, never queued; `every` is the minimum interval; the frame is released in every path; a result of a removed detector is dropped. The camera is closed when the engine detaches.
 - Models: `.mlmodel` on Apple (compiled once, cached by content hash), `.tflite` on Android. A failed one answers `modelFailed`; the session goes on.
+- Detection models (kind `objects`): also `.mlpackage.tar` (ustar) on Apple; input one RGB picture (Android float32 0..1, NCHW or NHWC), first output `1, N, 6+` as `x1, y1, x2, y2, score, class` in input pixels. Letterboxed with grey 114. Tried with one picture per unit (Apple all, cpuAndGPU, cpuOnly; Android graphics, processor); a later failure moves one unit on once.
+- `read` ignores kinds `frames` and `signals`.
 - The browser half has no channel and follows the same rules, except that it reports labels from 0.005 on: its default model spreads food over 45 classes that count together.
 

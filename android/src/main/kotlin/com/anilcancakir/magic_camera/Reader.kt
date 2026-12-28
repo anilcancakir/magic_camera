@@ -15,6 +15,9 @@ internal data class DetectorSpec(
     val maxSide: Int?,
     val quality: Int?,
 ) {
+    /** Whether [other] runs what this one does, however often. */
+    fun runsLike(other: DetectorSpec): Boolean = copy(everyMs = other.everyMs) == other
+
     companion object {
         fun listOf(maps: List<Map<String, Any?>>): List<DetectorSpec> =
             maps.map { map ->
@@ -31,7 +34,7 @@ internal data class DetectorSpec(
     }
 }
 
-/** [library] is a class of the ML Kit library it needs. */
+/** [library] is a class of the ML Kit or LiteRT library it needs. */
 internal enum class DetectorKind(
     private val library: String?,
 ) {
@@ -39,6 +42,10 @@ internal enum class DetectorKind(
     LABELS("com.google.mlkit.vision.label.defaults.ImageLabelerOptions"),
     MODEL("com.google.mlkit.vision.label.custom.CustomImageLabelerOptions"),
     FRAMES(null),
+
+    // The graphics delegate, which only the switch of this package brings along for certain.
+    OBJECTS("org.tensorflow.lite.gpu.GpuDelegate"),
+    SIGNALS(null),
     ;
 
     /** Whether the app was built with the library, which another plugin may also have brought. */
@@ -91,6 +98,13 @@ internal sealed interface Reading {
         val labels: List<Label>,
     ) : Reading
 
+    /** [took] is how long the model ran, in ms, and [unit] what on. */
+    data class Objects(
+        val found: List<Found>,
+        val took: Double,
+        val unit: String,
+    ) : Reading
+
     data class Failed(
         val cause: Exception?,
     ) : Reading
@@ -126,7 +140,9 @@ internal fun readerOf(
         DetectorKind.CODES -> CodeReader(spec.formats)
         DetectorKind.LABELS -> LabelReader()
         DetectorKind.MODEL -> ModelReader(context, spec.asset!!)
+        DetectorKind.OBJECTS -> ObjectReader(context, spec.asset!!)
         DetectorKind.FRAMES -> error("Frames are encoded, not read.")
+        DetectorKind.SIGNALS -> error("Signals need no reader.")
     }
 
 /** The map that Dart reads. [placed] moves a place of the whole frame into the picture. */
@@ -146,8 +162,34 @@ internal fun Reading.toMap(
                 "labels" to
                     labels.map { mapOf("label" to it.name, "index" to it.index, "confidence" to it.confidence) },
             )
+        is Reading.Objects -> objectsMap(key, placed)
         is Reading.Failed -> error("A failure is no result.")
     }
+
+/** The boxes travel as one list of numbers: left, top, width and height of each. */
+private fun Reading.Objects.objectsMap(
+    key: String,
+    placed: (Box) -> Box,
+): Map<String, Any?> {
+    val kept = found.map { it.copy(box = placed(it.box)) }.filter { it.box.hasCentreInside }
+    val boxes = FloatArray(kept.size * 4)
+    kept.forEachIndexed { i, one ->
+        val box = one.box.clamped()
+        boxes[i * 4] = box.left.toFloat()
+        boxes[i * 4 + 1] = box.top.toFloat()
+        boxes[i * 4 + 2] = box.width.toFloat()
+        boxes[i * 4 + 3] = box.height.toFloat()
+    }
+
+    return mapOf(
+        "detector" to key,
+        "boxes" to boxes,
+        "scores" to FloatArray(kept.size) { kept[it].score },
+        "indices" to IntArray(kept.size) { kept[it].index },
+        "took" to took,
+        "unit" to unit,
+    )
+}
 
 private fun Code.toMap(placed: (Box) -> Box): Map<String, Any?> {
     val box = placed(bounds).clamped()

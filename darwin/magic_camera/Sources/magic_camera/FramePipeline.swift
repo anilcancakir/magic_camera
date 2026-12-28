@@ -20,11 +20,21 @@ final class FramePipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
   /// Called for every frame, on `queue`. Set before the camera starts.
   var onFrame: ((CVPixelBuffer) -> Void)?
 
+  private let countLock = NSLock()
+  private var count = 0
+
   private var detectors: [RunningDetector] = []
   private var movie: MovieWriter?
   private var onMovie: ((MovieEvent) -> Void)?
   private var hasStarted = false
   private var hasEnded = false
+
+  /// How many frames the camera delivered.
+  var delivered: Int {
+    countLock.lock()
+    defer { countLock.unlock() }
+    return count
+  }
 
   func use(_ detectors: [RunningDetector], then: @escaping () -> Void) {
     queue.async {
@@ -65,6 +75,10 @@ final class FramePipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
       movie?.append(sound: sample)
       return
     }
+
+    countLock.lock()
+    count += 1
+    countLock.unlock()
 
     let time = CMSampleBufferGetPresentationTimeStamp(sample)
     onFrame?(buffer)

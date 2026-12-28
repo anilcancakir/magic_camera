@@ -1,13 +1,13 @@
 ---
 name: magic-camera
-description: "Take photos and video, read bar codes, spot food and run your own classifier with one camera session or a ready full screen page on Android, iOS, macOS and the web, and fake it in tests."
+description: "Take photos and video, read bar codes, spot food and run your own classifier or detection model with one camera session or a ready full screen page on Android, iOS, macOS and the web, and fake it in tests."
 version: 1.0.1
 when_to_use: "Use when code imports package:magic_camera, touches Camera, CameraSession, CameraPage or FakeCamera, or an app needs a camera screen, a code scanner or a food hint."
 ---
 
 # magic_camera
 
-One `CameraSession` for a Flutter app on Android, iOS, macOS and the web: a live picture that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames. `Camera.open` is a ready full screen page, `CameraView` and `CameraFrame` build your own, and `Camera.fake` replaces the device in a test.
+One `CameraSession` for a Flutter app on Android, iOS, macOS and the web: a live picture that reads codes, recognises labels or the app's own model, finds objects and their boxes, reads sharpness and motion, takes photos, records video and hands out frames. `Camera.open` is a ready full screen page, `CameraView` and `CameraFrame` build your own, and `Camera.fake` replaces the device in a test.
 
 This skill covers `magic_camera` only. It picks no files and uploads nothing: picking is `magic_picker`, uploading is in the `magic-framework` skill. The package takes only `MagicFile` and the tvOS check from `magic`, so the app needs no provider and no Magic boot.
 
@@ -21,7 +21,7 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 
 1. iOS: add `NSCameraUsageDescription` to `ios/Runner/Info.plist`. The system ends an app that asks without it.
 2. macOS: add it to `macos/Runner/Info.plist`, and `com.apple.security.device.camera` to both entitlement files.
-3. Android: nothing for the camera. Every ML Kit library is off by default; turn on what the app uses in `android/gradle.properties`: `magic_camera.codes=true` for `CodeDetector`, `magic_camera.labels=true` for `LabelDetector`, `magic_camera.model=true` for `ModelDetector`. A detector whose library is off answers `DetectorIssue.missingLibrary`.
+3. Android: nothing for the camera. Every ML Kit and LiteRT library is off by default; turn on what the app uses in `android/gradle.properties`: `magic_camera.codes=true` for `CodeDetector`, `magic_camera.labels=true` for `LabelDetector`, `magic_camera.model=true` for `ModelDetector`, `magic_camera.objects=true` for `ObjectDetector`. A detector whose library is off answers `DetectorIssue.missingLibrary`.
 4. Web: HTTPS or `localhost`. Codes need nothing. For `LabelDetector` and `ModelDetector` run `dart run magic:dowel install` (not in a Magic app that ran `magic:install`), then `plugin:install magic_camera`, then `camera:web-vision`.
 
 ## Rules
@@ -36,8 +36,9 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 8. A photo or video is a `MagicFile` in the cache directory; copy what you keep. On the web it has no `path`, read its bytes.
 9. A `CameraPage` with your own `session` neither starts nor disposes it.
 10. A scanner that pushes its own `Route<String>` removes the shutter (`shutterBuilder: CameraPage.removed`), or gives `onCapture`: the page would pop the route with a `MagicFile`.
-11. Your own model is a classifier: `.mlmodel` on Apple, `.tflite` on Android and web. Give `ModelDetector.labels` when the file carries no class names, or every label has an empty name and only its `index`.
-12. In tests use `testWidgets` with `pump`, and `tearDown(Camera.unfake)`.
+11. `ObjectDetector` (boxes) and `SignalDetector` (sharpness, motion) run on Android and Apple only. Their frames do not notify `state`: listen to `ObjectsSeen` and `SignalsRead`. An `ObjectDetector` needs non-empty `labels`; Apple takes `.mlmodel` or `.mlpackage.tar` (`COPYFILE_DISABLE=1 tar --format ustar` of the folder), Android `.tflite` with `float32` output `1, N, 6+`. A warm device runs it less often unless `slowWhenHot: false`.
+12. A `ModelDetector` is a classifier: `.mlmodel` on Apple, `.tflite` on Android and web. Give `ModelDetector.labels` when the file carries no class names, or every label has an empty name and only its `index`.
+13. In tests use `testWidgets` with `pump`, and `tearDown(Camera.unfake)`.
 
 ## Recipes
 
@@ -171,4 +172,4 @@ void main() {
 }
 ```
 
-`Camera.fake(supported: false)` is a platform without a camera, `permission: CameraPermission.denied` a refusal, and `camera.permission = CameraPermission.granted` changes the answer during a test. Play `seeFood`, `seeNothing`, `sendFrame`, `interrupt`, `setStored`; a label is present after two frames with `appearAfter` between them. Assert with `assertOpen`, `assertClosed`, `assertCaptured` and `assertNothingCaptured`.
+`Camera.fake(supported: false)` is a platform without a camera, `permission: CameraPermission.denied` a refusal, and `camera.permission = CameraPermission.granted` changes the answer during a test. Play `seeFood`, `seeObjects`, `seeSignals`, `setHeat`, `seeNothing`, `sendFrame`, `interrupt`, `setStored`; a label is present after two frames with `appearAfter` between them. Assert with `assertOpen`, `assertClosed`, `assertCaptured` and `assertNothingCaptured`.

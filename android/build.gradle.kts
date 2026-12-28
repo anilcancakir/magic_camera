@@ -94,6 +94,10 @@ dependencies {
     add(optional("magic_camera.codes"), "com.google.mlkit:barcode-scanning:17.3.0")
     add(optional("magic_camera.labels"), "com.google.mlkit:image-labeling:17.0.9")
     add(optional("magic_camera.model"), "com.google.mlkit:image-labeling-custom:17.0.3")
+    // LiteRT's Java interpreter: its 2.x Kotlin interface needs a newer Kotlin than this build's.
+    val liteRt = "1.4.2"
+    add(optional("magic_camera.objects"), "com.google.ai.edge.litert:litert:$liteRt")
+    add(optional("magic_camera.objects"), "com.google.ai.edge.litert:litert-gpu:$liteRt")
 
     testImplementation("junit:junit:4.13.2")
 }

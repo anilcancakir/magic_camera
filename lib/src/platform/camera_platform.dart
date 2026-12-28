@@ -27,6 +27,9 @@ abstract interface class CameraPlatform {
   /// Asks for no permission.
   Future<List<CameraDevice>> cameras();
 
+  /// Asks for no permission.
+  Future<CameraHost> host();
+
   /// [ask] shows the system's question if the person was not asked yet.
   Future<CameraPermission> permission(
     CameraPermissionKind kind, {
@@ -134,7 +137,7 @@ class CaptureRequest {
 }
 
 /// The kinds of detector, one for each detector class.
-enum DetectorKind { codes, labels, model, frames }
+enum DetectorKind { codes, labels, model, frames, objects, signals }
 
 class DetectorRequest {
   const DetectorRequest({
@@ -160,6 +163,18 @@ class DetectorRequest {
   /// The model: a Flutter asset key, on the web a URL.
   final String? asset;
 
+  /// Of a frame for the app, or of the grey copy that signals are read from.
   final int? maxSide;
   final int? quality;
+
+  /// The same detector run at another interval.
+  DetectorRequest withEvery(Duration every) => DetectorRequest(
+    key: key,
+    kind: kind,
+    every: every,
+    formats: formats,
+    asset: asset,
+    maxSide: maxSide,
+    quality: quality,
+  );
 }

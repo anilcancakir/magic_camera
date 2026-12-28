@@ -51,9 +51,11 @@ Each `see` is one analysed frame, and only detectors of that kind hear it. It th
 | `seeCodes(codes)` | One frame with several codes |
 | `seeLabels(map)`, `seeClasses(map)` | One frame for label or model detectors, confidence by label |
 | `seeFood()` | One frame `LabelDetector.food()` takes for food |
-| `seeNothing()` | One empty frame for every detector |
+| `seeObjects(objects, took:, unit:)` | One frame for the `ObjectDetector`s; an empty `label` is named by the detector |
+| `seeSignals(signals)` | One frame for the `SignalDetector`s |
+| `seeNothing()` | One empty frame for every detector but the signals |
 | `sendFrame(bytes, size:)` | A frame for the `FrameSampler`s |
-| `setStored(codes:, labels:, issue:)` | What `Camera.read` finds |
+| `setStored(codes:, labels:, objects:, issue:)` | What `Camera.read` finds |
 
 <a name="rules-of-time"></a>
 ## Rules of Time
@@ -171,6 +173,7 @@ void main() {
 | `endInterruption()` | The cause is gone |
 | `setIssue(kind, issue)` | The detectors of a `DetectorKind` stop for `issue`, or run again for null |
 | `turn(size)` | The device turns |
+| `setHeat(heat)` | The device says how warm it is |
 
 <a name="assertions"></a>
 ## Assertions

@@ -69,11 +69,13 @@ class FakeCamera {
   void setStored({
     List<CameraCode> codes = const <CameraCode>[],
     Map<String, double> labels = const <String, double>{},
+    List<CameraObject> objects = const <CameraObject>[],
     DetectorIssue? issue,
   }) {
     _platform
       ..storedCodes = codes
       ..storedLabels = labels
+      ..storedObjects = objects
       ..storedIssue = issue;
   }
 
@@ -107,11 +109,29 @@ class FakeCamera {
   void seeClasses(Map<String, double> classes) =>
       _platform.see(DetectorKind.model, labels: _labels(classes));
 
-  /// One frame with nothing in it, for every detector.
+  /// One frame for the `ObjectDetector`s, whose model ran for [took] on
+  /// [unit]. An object with an empty label is named by the detector.
+  void seeObjects(
+    List<CameraObject> objects, {
+    Duration took = const Duration(milliseconds: 20),
+    ProcessingUnit unit = ProcessingUnit.neural,
+  }) => _platform.see(
+    DetectorKind.objects,
+    objects: objects,
+    took: took,
+    unit: unit,
+  );
+
+  /// One frame for the `SignalDetector`s.
+  void seeSignals(CameraSignals signals) =>
+      _platform.see(DetectorKind.signals, signals: signals);
+
+  /// One frame with nothing in it, for every detector but the signals.
   void seeNothing() {
     seeCodes(const <CameraCode>[]);
     seeLabels(const <String, double>{});
     seeClasses(const <String, double>{});
+    seeObjects(const <CameraObject>[]);
   }
 
   /// One frame for the `FrameSampler`s.
@@ -131,6 +151,9 @@ class FakeCamera {
   /// Stops the detectors of [kind] for [issue], or lets them run for null.
   void setIssue(DetectorKind kind, DetectorIssue? issue) =>
       _platform.setIssue(kind, issue);
+
+  /// The device says how warm it is.
+  void setHeat(CameraHeat heat) => _platform.setHeat(heat);
 
   /// Turns the picture, as a turned device does.
   void turn(Size size) => _platform.turn(size);
@@ -218,6 +241,7 @@ class _FakePlatform implements CameraPlatform {
   );
   List<CameraCode> storedCodes = const <CameraCode>[];
   Map<String, double> storedLabels = const <String, double>{};
+  List<CameraObject> storedObjects = const <CameraObject>[];
   DetectorIssue? storedIssue;
 
   /// What the camera is open for, null while it is closed.
@@ -256,13 +280,30 @@ class _FakePlatform implements CameraPlatform {
     DetectorKind kind, {
     List<CameraCode> codes = const <CameraCode>[],
     List<CameraLabel> labels = const <CameraLabel>[],
+    List<CameraObject> objects = const <CameraObject>[],
+    Duration? took,
+    ProcessingUnit? unit,
+    CameraSignals? signals,
   }) {
     for (final String key in _keysOf(kind)) {
       _events.add(
-        NativeResult(_id, NativeReading(key, codes: codes, labels: labels)),
+        NativeResult(
+          _id,
+          NativeReading(
+            key,
+            codes: codes,
+            labels: labels,
+            objects: objects,
+            took: took,
+            unit: unit,
+            signals: signals,
+          ),
+        ),
       );
     }
   }
+
+  void setHeat(CameraHeat heat) => _events.add(NativeHeat(_id, heat));
 
   void sendFrame(Uint8List bytes, Size size) {
     for (final String key in _keysOf(DetectorKind.frames)) {
@@ -328,6 +369,10 @@ class _FakePlatform implements CameraPlatform {
 
   @override
   Future<List<CameraDevice>> cameras() async => devices;
+
+  @override
+  Future<CameraHost> host() async =>
+      const CameraHost(model: 'Fake', system: 'Test', battery: 1);
 
   @override
   Future<CameraPermission> permission(
@@ -445,6 +490,13 @@ class _FakePlatform implements CameraPlatform {
           ? NativeReading(detector.key, issue: storedIssue)
           : detector.kind == DetectorKind.codes
           ? NativeReading(detector.key, codes: storedCodes)
+          : detector.kind == DetectorKind.objects
+          ? NativeReading(
+              detector.key,
+              objects: storedObjects,
+              took: const Duration(milliseconds: 20),
+              unit: ProcessingUnit.neural,
+            )
           : NativeReading(
               detector.key,
               labels: FakeCamera._labels(storedLabels),

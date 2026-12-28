@@ -97,6 +97,7 @@ class MagicCameraPlugin :
                     result.success(null)
                 }
             "cameras" -> cameras(result)
+            "device" -> result.success(describeDevice(context))
             "permission" -> permission(call, result)
             "open" -> open(call, result)
             "close" -> {
@@ -286,7 +287,7 @@ class MagicCameraPlugin :
         call: MethodCall,
         result: MethodChannel.Result,
     ) {
-        val specs = call.detectors.filter { it.kind != DetectorKind.FRAMES }
+        val specs = call.detectors.filter { it.kind != DetectorKind.FRAMES && it.kind != DetectorKind.SIGNALS }
         val path = call.argument<String>("path")
         val bytes = call.argument<ByteArray>("bytes")
         reads.execute {
@@ -309,7 +310,8 @@ class MagicCameraPlugin :
         val reading =
             try {
                 val answer = CompletableFuture<Reading>()
-                Readers.shared.use(spec, { readerOf(context, spec) }, { answer.complete(it) }) { reader, done ->
+                val readers = if (spec.kind == DetectorKind.OBJECTS) Readers.objects else Readers.shared
+                readers.use(spec, { readerOf(context, spec) }, { answer.complete(it) }) { reader, done ->
                     reader.read(photo, done)
                 }
                 answer.get()
@@ -383,7 +385,7 @@ class MagicCameraPlugin :
 }
 
 /** Runs one task after the other. Its thread ends by itself, so nothing has to shut it down. */
-private fun singleThread(name: String): Executor =
+internal fun singleThread(name: String): Executor =
     ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue(), { Thread(it, name) }).apply {
         allowCoreThreadTimeOut(true)
     }

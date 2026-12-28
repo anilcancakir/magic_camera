@@ -31,6 +31,10 @@ abstract final class Camera {
   static Future<List<CameraDevice>> cameras() async =>
       (await _platform()).cameras();
 
+  /// The device's model, system and battery. Asks for no permission. Throws a
+  /// [CameraException] where [isSupported] is false, and in a browser.
+  static Future<CameraHost> host() async => (await _platform()).host();
+
   /// How the permission stands. With [ask] the person is asked if they were
   /// not before; a session does that itself for the camera. Throws a
   /// [CameraException] where [isSupported] is false.
@@ -43,13 +47,16 @@ abstract final class Camera {
   /// and no permission, and disturbs no session.
   ///
   /// Thresholds count, and times and windows do not. Throws an [ArgumentError]
-  /// for a [FrameSampler], and a [CameraException] where [isSupported] is false
-  /// or the file is no picture.
+  /// for a [FrameSampler] or a [SignalDetector], and a [CameraException] where
+  /// [isSupported] is false or the file is no picture.
   static Future<CameraReading> read(
     MagicFile file, {
     required List<CameraDetector> detect,
   }) async {
-    if (detect.any((CameraDetector detector) => detector is FrameSampler)) {
+    if (detect.any(
+      (CameraDetector detector) =>
+          detector is FrameSampler || detector is SignalDetector,
+    )) {
       throw ArgumentError.value(detect, 'detect', 'A photo has no frames');
     }
 
@@ -82,7 +89,13 @@ abstract final class Camera {
             issue: reading.issue,
             label: classifier.labelIn(reading),
           ),
-          FrameSampler() => const DetectorStatus(),
+          final ObjectDetector objects => DetectorStatus(
+            issue: reading.issue,
+            objects: objects.objectsIn(reading),
+            took: reading.took,
+            unit: reading.unit,
+          ),
+          FrameSampler() || SignalDetector() => const DetectorStatus(),
         },
     });
   }

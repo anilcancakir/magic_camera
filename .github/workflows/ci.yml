@@ -71,14 +71,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the Apple half's geometry, detectors and movies
+      - name: Test the Apple half's geometry, signals, detectors and movies
         if: matrix.platform == 'macos'
         env:
           SOURCES: darwin/magic_camera/Sources/magic_camera
         run: |
           swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" test/darwin/Checks.swift test/darwin/geometry/main.swift -o "$RUNNER_TEMP/geometry"
           "$RUNNER_TEMP/geometry"
-          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
+          swiftc -swift-version 5 "$SOURCES/Signals.swift" test/darwin/Checks.swift test/darwin/signals/main.swift -o "$RUNNER_TEMP/signals"
+          "$RUNNER_TEMP/signals" test/fixtures
+          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" "$SOURCES/ObjectMath.swift" "$SOURCES/ObjectAnalyser.swift" "$SOURCES/Signals.swift" "$SOURCES/SignalAnalyser.swift" "$SOURCES/Tar.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
           "$RUNNER_TEMP/detectors" test/fixtures
           swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/Picture.swift" "$SOURCES/MovieWriter.swift" test/darwin/Checks.swift test/darwin/movie/main.swift -o "$RUNNER_TEMP/movie"
           "$RUNNER_TEMP/movie"
@@ -94,7 +96,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           flutter create --platforms="$PLATFORM" "$RUNNER_TEMP/app"
-          cp example/lib/main.dart "$RUNNER_TEMP/app/lib/main.dart"
+          cp example/lib/*.dart "$RUNNER_TEMP/app/lib/"
           cd "$RUNNER_TEMP/app"
           flutter pub add magic_camera --path "$GITHUB_WORKSPACE"
 
@@ -115,7 +117,7 @@ jobs:
           cp android/gradle.properties "$RUNNER_TEMP/gradle.properties"
           for switch in false true; do
             cp "$RUNNER_TEMP/gradle.properties" android/gradle.properties
-            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" >> android/gradle.properties
+            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" objects "$switch" >> android/gradle.properties
             flutter build apk --release
           done
 

@@ -2,12 +2,20 @@ package com.anilcancakir.magic_camera
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.util.Size
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
@@ -41,6 +49,8 @@ import io.flutter.view.TextureRegistry
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.atan
 import kotlin.math.roundToInt
 
 /** A camera that gives no frame by then gives none. */
@@ -121,7 +131,17 @@ internal class CameraSession(
 
     private val texture = PreviewTexture(textures, main, ::pictureChanged)
 
-    private val detectors = Detectors(context, handler, DetectorReport())
+    /** Frames the camera delivered, counted on a thread of its own. */
+    private val delivered = AtomicInteger()
+
+    /** Of the lens across the long side of its picture at zoom 1, null where unknown. */
+    private var lensAngle: Double? = null
+
+    private val senses = Senses(context, handler, ::view)
+
+    private val heat = HeatWatch(context, handler) { if (!isEnding) send("heat", it) }
+
+    private val detectors = Detectors(context, handler, DetectorReport(), senses)
 
     private var specs = request.detectors
 
@@ -269,8 +289,10 @@ internal class CameraSession(
                 .setResolutionSelector(selectorOf(closestTo(resolution.video)))
                 .setMirrorMode(texture.mirrorMode)
                 .setTargetRotation(rotation)
+                .also(::countFrames)
                 .build()
         preview.setSurfaceProvider(main, texture)
+        lensAngle = angleOf(info)
 
         frames =
             ImageAnalysis
@@ -304,6 +326,53 @@ internal class CameraSession(
 
         val isOnItsSide = info.getSensorRotationDegrees(rotation) % 180 != 0
         viewPort = ViewPort.Builder(if (isOnItsSide) Rational(3, 4) else Rational(4, 3), rotation).build()
+    }
+
+    /** The analysed frames are fewer while a detector holds one, so the camera itself is asked. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun countFrames(builder: Preview.Builder) {
+        Camera2Interop.Extender(builder).setSessionCaptureCallback(
+            object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(
+                    session: CameraCaptureSession,
+                    request: CaptureRequest,
+                    result: TotalCaptureResult,
+                ) {
+                    delivered.incrementAndGet()
+                }
+            },
+        )
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun angleOf(info: CameraInfo): Double? {
+        val camera = Camera2CameraInfo.from(info)
+        val size = camera.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val pixels = camera.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+        val active = camera.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val focal = camera.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+        if (size == null || pixels == null || active == null || focal == null || focal.isEmpty()) return null
+
+        val width = size.width * active.width() / pixels.width
+        val height = size.height * active.height() / pixels.height
+        // The frames are 4:3, which a wider or a taller sensor is cut to.
+        val long = minOf(maxOf(width, height), minOf(width, height) * 4 / 3)
+
+        return Math.toDegrees(2 * atan(long / 2.0 / focal.first()))
+    }
+
+    private fun view(): Senses.View {
+        val placement = texture.placement
+
+        return Senses.View(
+            quarterTurns = displayRotation(),
+            isFront = texture.isFront,
+            angle = lensAngle,
+            zoom = (camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f).toDouble(),
+            width = placement?.width ?: 3,
+            height = placement?.height ?: 4,
+            frames = delivered.get(),
+        )
     }
 
     private fun selectorOf(strategy: ResolutionStrategy): ResolutionSelector =
@@ -364,6 +433,7 @@ internal class CameraSession(
                 ),
         )
         setDetectors(specs)
+        heat.start()
     }
 
     private fun Placement.toMap(): Map<String, Any?> =
@@ -528,6 +598,7 @@ internal class CameraSession(
         capturing = null
         displayManager.unregisterDisplayListener(displays)
         detectors.close()
+        heat.stop()
         val info = camera?.cameraInfo
         if (bound.isNotEmpty()) {
             info?.cameraState?.removeObserver(cameraChanged)

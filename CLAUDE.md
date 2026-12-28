@@ -1,6 +1,6 @@
 # Magic Camera Plugin
 
-A camera plugin for Flutter on Android, iOS, macOS and the web: one `CameraSession` that reads codes, recognises labels or the app's own model, takes photos, records video and hands out frames, `CameraView` and `CameraFrame` for an app's own screen, a ready `CameraPage`, and `FakeCamera` for tests. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer. No Material, Cupertino or wind_kit import: the widgets work in any app.
+A camera plugin for Flutter on Android, iOS, macOS and the web: one `CameraSession` that reads codes, recognises labels or the app's own model, finds objects and reads picture signals, takes photos, records video and hands out frames, `CameraView` and `CameraFrame` for an app's own screen, a ready `CameraPage`, and `FakeCamera` for tests. It depends on `magic` for `MagicFile` and `MagicPlatform.isTvOS` only (no provider, no Magic boot), and on `dowel` for the installer. No Material, Cupertino or wind_kit import: the widgets work in any app.
 
 **Version:** 1.0.1 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: an app that adds the package gets no `RECORD_AUDIO` permission.
 
@@ -12,7 +12,7 @@ A camera plugin for Flutter on Android, iOS, macOS and the web: one `CameraSessi
 | `python3 tool/check-docs.py` | Docs gate; run it after any `doc/` change |
 | `node tool/web/run.mjs` | The browser half in a real Chrome with files as the camera's picture, in JavaScript and WebAssembly; `--only <word>` for a part. Run it after a change to `lib/src/web/` or `assets/web/` |
 
-After a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`, `flutter build macos --debug`). The `swiftc` programs in `test/darwin/` test `Geometry`, `FrameGate`, `Picture`, `ModelStore`, `Detector` and `MovieWriter`; `ci.yml` has the commands. Nothing tests a live camera, so try a change to a session on a device or an emulator, on Android in a release build too.
+After a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`, `flutter build macos --debug`). The `swiftc` programs in `test/darwin/` test `Geometry`, `FrameGate`, `Picture`, `ModelStore`, `Detector`, `ObjectAnalyser`, `Signals`, `Tar` and `MovieWriter`; `ci.yml` has the commands. Nothing tests a live camera, so try a change to a session on a device or an emulator, on Android in a release build too.
 
 ## Architecture
 
@@ -22,7 +22,7 @@ lib/
 ├── cli.dart                     # Flutter-free barrel: the dowel provider only
 └── src/
     ├── facades/                 # camera.dart (static facade, Camera.read), fake_camera.dart
-    ├── session/                 # camera_session.dart (rules of a session), camera_hub.dart (the one camera: ids, reset, serialised close), detector_runner.dart (rules of one detector), state, phases, events, auto_capture.dart
+    ├── session/                 # camera_session.dart (rules of a session), camera_hub.dart (the one camera: ids, reset, serialised close), detector_runner.dart (rules of one detector), heat_rule.dart (how often objects are looked for on a warm device), state, phases, events, auto_capture.dart
     ├── detectors/               # camera_detector.dart (every detector, thresholds and label names per platform), presence.dart (there or gone), camera_result.dart
     ├── window/                  # camera_viewport.dart (view to picture and back), camera_window.dart
     ├── ui/                      # camera_view.dart, camera_frame.dart, camera_page.dart (what the page does) with camera_page_layout.dart (how it looks, one method per slot), the styles, texts and default buttons
@@ -31,9 +31,10 @@ lib/
     ├── camera_device.dart, camera_failure.dart, camera_picture.dart
     └── cli/                     # MagicCameraDowelProvider and `camera:web-vision` (pinned downloads into the app's `web/magic_camera/`); imports `dart:`, the dowel barrel and `package:crypto` only
 assets/web/                      # The two workers and an unchanged zxing-wasm; in web builds only, fetched when a detector needs them
-android/                         # Kotlin: MagicCameraPlugin (channel), CameraSession (one opening, CameraX), Detectors, Readers (kept for the life of the process), one reader class per optional ML Kit library, VideoRecording; the manifest with CAMERA; JVM tests in `src/test/`, run with `./gradlew :magic_camera:testDebugUnitTest` in an app
-darwin/                          # iOS and macOS Swift: MagicCameraPlugin (channel), CameraSession (one opening), CaptureCamera (AVFoundation), FramePipeline, Detector, MovieWriter; Package.swift and the podspec
+android/                         # Kotlin: MagicCameraPlugin (channel), CameraSession (one opening, CameraX), Detectors, Readers (kept for the life of the process), one reader class per optional ML Kit or LiteRT library (ObjectReader), ObjectMath and Signals (pure), Senses, Device (heat, host), VideoRecording; the manifest with CAMERA; JVM tests in `src/test/`, run with `./gradlew :magic_camera:testDebugUnitTest` in an app
+darwin/                          # iOS and macOS Swift: MagicCameraPlugin (channel), CameraSession (one opening), CaptureCamera (AVFoundation), FramePipeline, Detector, ObjectAnalyser with ObjectMath, SignalAnalyser with Signals, Tar, Senses, MovieWriter; Package.swift and the podspec
 install.yaml                     # Post-install message only
+tool/make_*_fixtures.py          # The signal pictures and tiny detection models in test/fixtures, shared by the Swift and Kotlin tests
 example/                         # One screen per way to use the camera; `flutter create` adds the platform folders
 doc/                             # User docs, published by the docs site: getting-started/, basics/, guides/
 skills/magic-camera/             # Agent skill, installed with `npx skills add anilcancakir/magic_camera`

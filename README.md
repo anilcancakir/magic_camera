@@ -30,7 +30,7 @@
 | Package | [`magic_camera`](https://pub.dev/packages/magic_camera) |
 | Install | `flutter pub add magic_camera`, then the usage string on iOS and macOS |
 | Import | `package:magic_camera/magic_camera.dart` |
-| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
+| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `ObjectDetector`, `SignalDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
 | Platforms | Android 7.0 (API 24) and later, iOS 15.0 and later, macOS 12.0 and later, and browsers over HTTPS or `localhost`. tvOS, Windows and Linux answer "not supported" |
 | Requires | Dart >=3.13, Flutter >=3.47. The app does not have to be a Magic app: there is no provider to register and no Magic boot to wait for |
 | Dependencies | `magic`, `dowel`, `crypto`, `web` |
@@ -128,6 +128,30 @@ Future<MagicFile?> photoMeal(BuildContext context) {
 
 It is a hint: small or badly lit food is often missed, so do not lock the shutter on it. On Android it needs `magic_camera.labels=true` (below), in a browser the [web set-up](#web).
 
+## Objects, signals and heat
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const ObjectDetector things = ObjectDetector(
+  apple: 'assets/things.mlpackage.tar',
+  android: 'assets/things.tflite',
+  labels: <String>['cup', 'plate'],
+);
+const SignalDetector signals = SignalDetector();
+
+CameraSession watch(void Function(List<CameraObject> objects) seen) {
+  final CameraSession session = CameraSession(detect: <CameraDetector>[things, signals]);
+  session.events.listen((CameraEvent event) {
+    if (event is ObjectsSeen) seen(event.objects);
+  });
+
+  return session;
+}
+```
+
+`ObjectDetector` runs your detection model on Android, iOS and macOS and gives class, score and box for every analysed frame; on Android it needs `magic_camera.objects=true`. `SignalDetector` reads sharpness, brightness, motion, gravity and the lens angle. A warm device runs the model less often by itself. [Detectors](https://anilcancakir.com/magic/docs/camera/basics/detectors) says what the model file has to look like.
+
 ## Your own widgets on the same camera
 
 A `CameraSession` opens the camera, `CameraView` shows it and `CameraFrame` draws a cut-out. Nothing opens before `start`.
@@ -204,15 +228,16 @@ The slots are `closeBuilder`, `torchBuilder`, `flashBuilder`, `switchBuilder`, `
 
 ## Optional libraries on Android
 
-The code scanner and classifiers of Android are ML Kit libraries, and none ships until the app turns it on in its `android/gradle.properties`, for example with `magic_camera.codes=true`:
+The code scanner and classifiers of Android are ML Kit libraries, the object detector uses LiteRT, and none ships until the app turns it on in its `android/gradle.properties`, for example with `magic_camera.codes=true`:
 
 | Property | Default | Brings |
 |---|---|---|
 | `magic_camera.codes` | `false` | `CodeDetector`: bar codes and QR codes |
 | `magic_camera.labels` | `false` | `LabelDetector`, `LabelDetector.food()` |
 | `magic_camera.model` | `false` | `ModelDetector` with your `.tflite` |
+| `magic_camera.objects` | `false` | `ObjectDetector` with your `.tflite` (LiteRT) |
 
-A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone.
+A detector whose library is off answers `DetectorIssue.missingLibrary`. A release APK measured 44.3 MB with all three off and 92.3 MB with all three on (all ABIs), about 16 MB and 36 MB for arm64 alone. `magic_camera.objects` alone added about 20 MB: 43.6 to 64.0 MB with all ABIs, 16.1 to 36.5 MB for arm64.
 
 ## Permissions
 
@@ -225,13 +250,13 @@ A detector whose library is off answers `DetectorIssue.missingLibrary`. A releas
 
 ## Platforms
 
-| Platform | What reads the picture | Own model |
-|---|---|---|
-| iOS, macOS | The system's Vision and Core ML. Nothing extra ships | `.mlmodel` asset |
-| Android | ML Kit, as switched above | `.tflite` asset |
-| Web | The browser's `BarcodeDetector` or `zxing-wasm`; MediaPipe for labels and models | `.tflite` URL |
+| Platform | What reads the picture | Own classifier | Own detection model |
+|---|---|---|---|
+| iOS, macOS | The system's Vision and Core ML. Nothing extra ships | `.mlmodel` asset | `.mlmodel` or `.mlpackage.tar` asset |
+| Android | ML Kit and LiteRT, as switched above | `.tflite` asset | `.tflite` asset |
+| Web | The browser's `BarcodeDetector` or `zxing-wasm`; MediaPipe for labels and models | `.tflite` URL | None |
 
-An own model is a classifier of the whole picture, not an object detector. [Platforms](https://anilcancakir.com/magic/docs/camera/guides/platforms) lists what each one does and does not do.
+[Platforms](https://anilcancakir.com/magic/docs/camera/guides/platforms) lists what each one does and does not do.
 
 ### Web
 

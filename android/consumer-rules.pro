@@ -1,4 +1,4 @@
-# Library.isPresent looks for these three by name, so R8 must not rename them or
+# DetectorKind.isAvailable looks for these by name, so R8 must not rename them or
 # fold them into another class. A rule for a class that is not there does nothing.
 -keep class com.google.mlkit.vision.barcode.BarcodeScanning
 -keep class com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -31,3 +31,10 @@
 -dontwarn com.google.mlkit.vision.label.custom.CustomImageLabelerOptions$Builder
 -dontwarn com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 -dontwarn com.google.mlkit.vision.label.defaults.ImageLabelerOptions$Builder
+
+# DetectorKind.isAvailable looks for GpuDelegate by name, and LiteRT's native half calls
+# back into its classes by name, which its own rules do not all keep.
+-keep class org.tensorflow.lite.** { *; }
+
+# What ObjectReader names, loaded only behind DetectorKind.isAvailable.
+-dontwarn org.tensorflow.lite.**

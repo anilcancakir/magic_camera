@@ -74,20 +74,23 @@ A sandboxed app, as `flutter create` makes it, also needs the camera entitlement
 
 Nothing to do for the camera. The package's own `AndroidManifest.xml` carries `android.permission.CAMERA` and `android.hardware.camera.any` as not required, and Gradle merges them into the app.
 
-Codes, labels and your own model each need an ML Kit library, and none ships by default. Turn on what the app uses in its `android/gradle.properties`:
+Codes, labels and your own classifier each need an ML Kit library, a detection model needs LiteRT, and none ships by default. Turn on what the app uses in its `android/gradle.properties`:
 
 ```properties
 magic_camera.codes=true
 magic_camera.labels=true
 magic_camera.model=true
+magic_camera.objects=true
 ```
+
+`magic_camera.objects` brings LiteRT 1.4.2 (`litert` and `litert-gpu`) for an `ObjectDetector`. It builds with the Kotlin plugin 2.2 or later that the package needs anyway, and its R8 rules come with the package. An app that already has another TensorFlow Lite library, such as `org.tensorflow:tensorflow-lite`, would ship the same classes twice.
 
 A detector whose library is off answers `DetectorIssue.missingLibrary`. See [Platforms](../guides/platforms.md#android) for what each one adds.
 
 <a name="web"></a>
 ## Web
 
-A browser needs HTTPS or `localhost`. Preview, photos, video and codes need nothing else. `LabelDetector` and `ModelDetector` need an engine and a model in the app's `web/magic_camera/`:
+A browser needs HTTPS or `localhost`. Preview, photos, video and codes need nothing else; `ObjectDetector` and `SignalDetector` do not run in a browser. `LabelDetector` and `ModelDetector` need an engine and a model in the app's `web/magic_camera/`:
 
 ```bash
 dart run magic:dowel install

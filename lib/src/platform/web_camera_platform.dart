@@ -52,6 +52,11 @@ class WebCameraPlatform implements CameraPlatform {
   }
 
   @override
+  Future<CameraHost> host() => Future<CameraHost>.error(
+    const CameraException(CameraFailure.unsupported),
+  );
+
+  @override
   Future<List<CameraDevice>> cameras() async {
     try {
       return await webCameras();

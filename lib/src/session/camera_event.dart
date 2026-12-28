@@ -61,6 +61,39 @@ class LabelLeft extends CameraEvent {
   final CameraLabel label;
 }
 
+/// One frame analysed by an `ObjectDetector`, also one with nothing in it.
+class ObjectsSeen extends CameraEvent {
+  const ObjectsSeen(
+    this.detector,
+    this.objects, {
+    required this.took,
+    required this.unit,
+  });
+
+  final ObjectDetector detector;
+  final List<CameraObject> objects;
+
+  /// How long the model ran.
+  final Duration took;
+
+  final ProcessingUnit unit;
+}
+
+/// One frame analysed by a `SignalDetector`.
+class SignalsRead extends CameraEvent {
+  const SignalsRead(this.detector, this.signals);
+
+  final SignalDetector detector;
+  final CameraSignals signals;
+}
+
+/// The device is warmer or cooler than before.
+class HeatChanged extends CameraEvent {
+  const HeatChanged(this.heat);
+
+  final CameraHeat heat;
+}
+
 /// One frame for the app, from a `FrameSampler`.
 class FrameSampled extends CameraEvent {
   const FrameSampled(this.detector, this.bytes, this.size);

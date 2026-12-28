@@ -80,6 +80,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     switch call.method {
     case "reset": reset(result)
     case "cameras": listCameras(result)
+    case "device": result(Senses.device)
     case "permission":
       permission(
         for: arguments["kind"] as! String == "microphone" ? .audio : .video,
@@ -169,7 +170,9 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
   private func read(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
     let analysers = self.analysers
-    let detectors = Self.detectors(in: arguments).filter { $0.kind != .frames }
+    let detectors = Self.detectors(in: arguments).filter {
+      $0.kind != .frames && $0.kind != .signals
+    }
     let path = arguments["path"] as? String
     let bytes = (arguments["bytes"] as? FlutterStandardTypedData)?.data
 

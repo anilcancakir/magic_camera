@@ -10,9 +10,13 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val FRAME_QUALITY = 80
+
+/** No detection model takes a larger picture. */
+private const val LONGEST_INPUT = 1280
 
 /**
  * The detectors of one session. CameraX hands it frames on the analysis thread;
@@ -22,6 +26,7 @@ internal class Detectors(
     private val context: Context,
     private val main: Handler,
     private val report: Report,
+    private val senses: Senses,
 ) : ImageAnalysis.Analyzer {
     interface Report {
         /** The first frame of the session is there. */
@@ -50,16 +55,24 @@ internal class Detectors(
 
     private var isPaused = false
 
+    /** Apart from the analysis thread, which every other detector waits for. */
+    private val signals: Executor = singleThread("magic_camera signals")
+
+    /** Apart too: a model takes seconds to load. */
+    private val models: Executor = singleThread("magic_camera models")
+
     val isEmpty: Boolean get() = running.isEmpty()
 
-    /** Runs [specs]. A detector that is the same as before keeps running. */
+    /** Runs [specs]. A detector that is the same as before, however often, keeps running. */
     fun set(specs: List<DetectorSpec>) {
         val before = running
-        val kept = before.filter { it.spec in specs }
+        val kept = before.filter { old -> specs.any { old.spec.runsLike(it) } }
+        kept.forEach { old -> old.paceAs(specs.first { old.spec.runsLike(it) }) }
         val (possible, missing) =
             specs.filter { spec -> kept.none { it.spec == spec } }.partition { it.kind.isAvailable }
         running = kept + possible.map(::Detector)
         (before - kept.toSet()).forEach { it.close() }
+        senses.use(running.any { it.spec.kind == DetectorKind.SIGNALS })
 
         missing.forEach { report.detector(it.key, "missingLibrary") }
         if (isPaused) possible.forEach { report.detector(it.key, "pausedWhileRecording") }
@@ -81,6 +94,7 @@ internal class Detectors(
         val before = running
         running = emptyList()
         before.forEach { it.close() }
+        senses.use(false)
     }
 
     override fun analyze(image: ImageProxy) {
@@ -97,11 +111,19 @@ internal class Detectors(
     }
 
     private inner class Detector(
-        val spec: DetectorSpec,
+        @Volatile var spec: DetectorSpec,
     ) {
         private val gate = FrameGate(spec.everyMs)
 
         private var hasFailed = false
+
+        /** The grey copy of the frame before, on [signals] only. */
+        private var previous: List<Grey>? = null
+
+        fun paceAs(next: DetectorSpec) {
+            spec = next
+            gate.everyMs = next.everyMs
+        }
 
         /** Its model failed, and it runs no more. */
         var isDead = false
@@ -114,7 +136,73 @@ internal class Detectors(
             if (!gate.enter(SystemClock.elapsedRealtime())) return
 
             frame.hold()
-            if (spec.kind == DetectorKind.FRAMES) encode(image, frame) else read(image, frame)
+            when (spec.kind) {
+                DetectorKind.FRAMES -> encode(image, frame)
+                DetectorKind.OBJECTS -> find(image, frame)
+                DetectorKind.SIGNALS -> sense(image, frame)
+                else -> read(image, frame)
+            }
+        }
+
+        /** The model runs for long, so it gets a copy and the camera its frame back. */
+        private fun find(
+            image: ImageProxy,
+            frame: Shared,
+        ) {
+            val upright: Bitmap
+            try {
+                val turns = image.imageInfo.rotationDegrees / 90
+                upright = image.toBitmap().cut(image.crop(), turns, LONGEST_INPUT, isMirrored = false)
+            } finally {
+                frame.release()
+            }
+            val onRead: (Reading) -> Unit = { reading -> main.post { finish(reading, Box.WHOLE) } }
+            models.execute {
+                try {
+                    Readers.objects.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
+                        reader.read(Picture.Photo(upright), done)
+                    }
+                } catch (error: IOException) {
+                    onRead(Reading.Failed(error))
+                } catch (error: RuntimeException) {
+                    onRead(Reading.Failed(error))
+                }
+            }
+        }
+
+        private fun sense(
+            image: ImageProxy,
+            frame: Shared,
+        ) {
+            val grey: Grey
+            try {
+                grey = image.grey(spec.maxSide!!)
+            } finally {
+                frame.release()
+            }
+            signals.execute {
+                val pyramid = pyramidOf(grey)
+                val motion = previous?.let { motionBetween(it, pyramid) } ?: Motion.NONE
+                previous = pyramid
+                val sharpness = sharpnessOf(grey)
+                val brightness = brightnessOf(grey)
+                main.post {
+                    if (gate.leave()) {
+                        // The motion is a share of the frame, which the picture may be larger than.
+                        report.result(
+                            mapOf(
+                                "detector" to spec.key,
+                                "sharpness" to sharpness,
+                                "brightness" to brightness,
+                                "sideways" to motion.sideways * shared.width,
+                                "up" to motion.up * shared.height,
+                                "scale" to motion.scale,
+                                "confidence" to motion.confidence,
+                            ) + senses.read(),
+                        )
+                    }
+                }
+            }
         }
 
         @OptIn(ExperimentalGetImage::class)
@@ -154,7 +242,7 @@ internal class Detectors(
                 hasFailed = true
                 // A model that cannot be loaded fails with every frame. The next
                 // start tries it again.
-                if (spec.kind == DetectorKind.MODEL) {
+                if (spec.kind == DetectorKind.MODEL || spec.kind == DetectorKind.OBJECTS) {
                     isDead = true
                     close()
                 }
@@ -202,3 +290,42 @@ internal fun ImageProxy.crop(): Box =
     Box.ofPixels(cropRect.left, cropRect.top, cropRect.right, cropRect.bottom, width, height)
 
 private fun ImageProxy.uprightCrop(): Box = crop().turned(imageInfo.rotationDegrees / 90)
+
+/** The part of the frame that is shared, upright and grey, from its brightness plane. */
+private fun ImageProxy.grey(side: Int): Grey {
+    val plane = planes[0]
+    val bytes = plane.buffer
+    val rowStride = plane.rowStride
+    val pixelStride = plane.pixelStride
+    val crop = cropRect
+    val turns = (imageInfo.rotationDegrees / 90).mod(4)
+    val isOnItsSide = turns % 2 == 1
+
+    return greyOf(
+        if (isOnItsSide) crop.height() else crop.width(),
+        if (isOnItsSide) crop.width() else crop.height(),
+        side,
+    ) { x, y ->
+        val column: Int
+        val row: Int
+        when (turns) {
+            0 -> {
+                column = x
+                row = y
+            }
+            1 -> {
+                column = y
+                row = crop.height() - 1 - x
+            }
+            2 -> {
+                column = crop.width() - 1 - x
+                row = crop.height() - 1 - y
+            }
+            else -> {
+                column = crop.width() - 1 - y
+                row = x
+            }
+        }
+        bytes.get((crop.top + row) * rowStride + (crop.left + column) * pixelStride).toInt() and 0xFF
+    }
+}

@@ -9,6 +9,8 @@ A detector is something a session looks for while the picture runs: bar codes, l
 - [Your Own Model](#your-own-model)
 - [Objects](#objects)
 - [The Model File](#the-model-file)
+- [Tracks](#tracks)
+- [Surfaces](#surfaces)
 - [Signals](#signals)
 - [Heat](#heat)
 - [Frames](#frames)
@@ -174,6 +176,104 @@ The package scales the frame into the input without changing its proportions, fi
 
 A model is loaded at `start` and tried with one picture on each processor until one runs it: all units, then graphics, then the processor on Apple; graphics, then the processor on Android. One that runs nowhere, a damaged file, the other platform's file or a wrong output answers `modelFailed`, and the camera goes on. A model that starts to fail later moves to the next processor once. Apple compiles it once, keyed by its content; Android keeps it loaded until the process ends.
 
+<a name="tracks"></a>
+## Tracks
+
+With `follow: true`, every thing keeps its id while the camera moves, and gets the same id back when it returns to the picture.
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const ObjectDetector things = ObjectDetector(
+  apple: 'assets/things.mlpackage.tar',
+  android: 'assets/things.tflite',
+  labels: <String>['cup', 'plate'],
+  follow: true,
+);
+const SignalDetector signals = SignalDetector();
+
+Future<CameraSession> track(Map<int, String> names) async {
+  final CameraSession session = CameraSession(detect: <CameraDetector>[things, signals]);
+  session.events.listen((CameraEvent event) {
+    switch (event) {
+      case TrackConfirmed(:final CameraTrack track):
+        names[track.id] = track.object.label;
+      case TracksJoined(:final int kept, :final int gone):
+        final String? name = names.remove(gone);
+        if (name != null) names.putIfAbsent(kept, () => name);
+      default:
+    }
+  });
+  await session.start();
+
+  return session;
+}
+```
+
+[`CameraTracks`](screen.md#camera-tracks) draws them on the picture.
+
+`ObjectsSeen.tracks` and `state.value.of(things).tracks` hold every track in view and the confirmed ones out of view:
+
+| `CameraTrack` | Meaning |
+|:--------------|:--------|
+| `id` | An `int`, never used twice in a session |
+| `object` | The last `CameraObject` that was found of it |
+| `bounds` | Where it is in the frame analysed last; for one out of view, where it was seen last |
+| `isConfirmed` | Found `confirmSightings` (3) times over at least `confirmAfter` (1 s), once with `confirmScore` (0.35) or more |
+| `isInView` | Whether it is in the picture |
+
+| Event | When |
+|:------|:-----|
+| `TrackConfirmed(detector, track)` | Once for each id |
+| `TrackLeft(detector, track)` | A confirmed track went out of view. It keeps its id and may come back |
+| `TracksJoined(detector, kept:, gone:)` | Two confirmed ids are one thing: move what you know of `gone` to `kept` |
+
+Joining runs in small portions between frames. Call `await session.joinTracks()` when the filming ends, so that nothing is left undone.
+
+Tracking has thresholds of its own: it reads every box from 0.15, begins an id from 0.2, and leaves a part lying inside a bigger box to that box. `threshold` and `most` shape `objects` only; `readWindow` limits both. No new id begins on a frame that nothing links to an earlier one, nor, with a `SignalDetector`, on a blurred frame or in a swing faster than `fastLimit`. Ids that exist go on.
+
+| What happens | The ids |
+|:-------------|:--------|
+| A pause, `stop` and `start`, `mute` and unmute | Stay: a thing seen before gets its id again |
+| `setDetectors` with the same detector in the list | Stay |
+| `setDetectors` without it, or with a new `ObjectDetector` object | Start anew, with new numbers |
+| `switchCamera`, `switchTo` | Start anew, without `TrackLeft` |
+| `dispose` | Gone with the session |
+
+Linking a frame to earlier ones costs time beside the model: `ObjectsSeen.linked` says how long. It runs on the detector's own worker, so a slow phone analyses fewer frames and the preview stays as it was.
+
+<a name="surfaces"></a>
+## Surfaces
+
+Mark a flat surface in the current picture, and hear where it is later.
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+int markTable(CameraSession session, void Function(List<Offset>? corners) moved) {
+  final int table = session.follow(
+    const SurfaceMark(<Offset>[
+      Offset(0.1, 0.5),
+      Offset(0.9, 0.5),
+      Offset(0.9, 0.9),
+      Offset(0.1, 0.9),
+    ]),
+  );
+  session.events.listen((CameraEvent event) {
+    if (event is SurfaceSeen && event.id == table) moved(event.points);
+    if (event is SurfaceLost && event.id == table) moved(null);
+  });
+
+  return table;
+}
+```
+
+- The session needs an `ObjectDetector` with `follow: true` that has analysed a frame, or `follow` throws a `StateError`. Three or more `points`, from 0 to 1 as `bounds`.
+- `SurfaceSeen(id, points, confidence)` arrives with every analysed frame that holds it; the points may lie beside the picture. `confidence` is the share of the matched points that agree.
+- `SurfaceLost(id)` arrives once when it is not found, and it comes back under the same id. It is found only with at least 18 agreeing points inside the mark, a quarter of those there, at a tenth to fifteen times the marked size. A plain surface without texture is never found.
+- `session.unfollow(id)` stops it. A camera switch reports it lost and forgets it.
+
 <a name="signals"></a>
 ## Signals
 
@@ -291,6 +391,8 @@ A detector with an issue is not one that sees nothing. Read `state.value.of(dete
 | Reading an empty `codes` as "no code" while `issue` is set | Check `issue` first |
 | Waiting for a detector before letting the person take a photo | It is a hint; offer the shutter anyway |
 | Expecting `CodeLeft` when you mute or stop | None follows |
+| Keeping what you know by `id` and ignoring `TracksJoined` | Move it from `gone` to `kept` |
+| A new `ObjectDetector` object in `setDetectors` while ids matter | Keep the one object: a new one starts new ids |
 | Reusing Apple confidences on Android | The scales differ; give each platform its own threshold |
 | A `readWindow` with `CameraWindow.of` or `.rect` without a `CameraView` | It cannot be placed, so nothing counts |
 

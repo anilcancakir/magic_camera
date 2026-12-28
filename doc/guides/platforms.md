@@ -28,7 +28,7 @@ What Android, iOS, macOS and the web do and do not do, the picture sizes, the pe
 
 tvOS, Windows and Linux answer `Camera.isSupported` false, and a session there is `CameraUnavailable(unsupportedPlatform)`. A detector that has no way to run on a platform says so in its issue: "not supported" is never "nothing there".
 
-A `ModelDetector` is a classifier of the whole picture; an `ObjectDetector` gives places, see [Detectors](../basics/detectors.md#objects).
+A `ModelDetector` is a classifier of the whole picture; an `ObjectDetector` gives places, see [Detectors](../basics/detectors.md#objects). Its [tracks](../basics/detectors.md#tracks) and [surfaces](../basics/detectors.md#surfaces) are on Android, iOS and macOS, with code of the package itself: they add no library.
 
 <a name="sizes"></a>
 ## Sizes

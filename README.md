@@ -30,7 +30,7 @@
 | Package | [`magic_camera`](https://pub.dev/packages/magic_camera) |
 | Install | `flutter pub add magic_camera`, then the usage string on iOS and macOS |
 | Import | `package:magic_camera/magic_camera.dart` |
-| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `ObjectDetector`, `SignalDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
+| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CameraTracks`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `ObjectDetector`, `SignalDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
 | Platforms | Android 7.0 (API 24) and later, iOS 15.0 and later, macOS 12.0 and later, and browsers over HTTPS or `localhost`. tvOS, Windows and Linux answer "not supported" |
 | Requires | Dart >=3.13, Flutter >=3.47. The app does not have to be a Magic app: there is no provider to register and no Magic boot to wait for |
 | Dependencies | `magic`, `dowel`, `crypto`, `web` |
@@ -151,6 +151,24 @@ CameraSession watch(void Function(List<CameraObject> objects) seen) {
 ```
 
 `ObjectDetector` runs your detection model on Android, iOS and macOS and gives class, score and box for every analysed frame; on Android it needs `magic_camera.objects=true`. `SignalDetector` reads sharpness, brightness, motion, gravity and the lens angle. A warm device runs the model less often by itself. [Detectors](https://anilcancakir.com/magic/docs/camera/basics/detectors) says what the model file has to look like.
+
+With `follow: true` every thing keeps its id while the camera moves, and `CameraTracks` puts your widget on it:
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic_camera/magic_camera.dart';
+
+Widget numberedThings(CameraSession session, ObjectDetector things) => CameraView(
+  session: session,
+  builder: (BuildContext context, CameraState state) => CameraTracks(
+    session: session,
+    detector: things,
+    builder: (BuildContext context, CameraTrack track) => Text('${track.id}'),
+  ),
+);
+```
+
+`session.follow(SurfaceMark(points))` does the same for a flat surface you mark: it says where it is later, or that it is lost.
 
 ## Your own widgets on the same camera
 

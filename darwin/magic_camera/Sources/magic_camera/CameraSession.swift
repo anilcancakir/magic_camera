@@ -80,6 +80,7 @@ final class CameraSession {
   private var rotation: Rotation?
   private var interruptions: InterruptionNotices?
   private var resumption: ResumeNotices?
+  private var heatNotices: Notices?
 
   private var wantedDetectors: [DetectorSettings]
   private var detectors: [String: RunningDetector] = [:]
@@ -216,6 +217,21 @@ final class CameraSession {
     openAnswer = nil
     for issue in earlyIssues { report("detector", issue) }
     earlyIssues = []
+    watchHeat()
+  }
+
+  /// Tells the present heat, and then every change.
+  private func watchHeat() {
+    let tell = { [weak self] in
+      guard let self = self, self.phase == .live else { return }
+      self.report("heat", ["heat": Senses.heat])
+    }
+    let notices = Notices()
+    notices.listen(ProcessInfo.thermalStateDidChangeNotification) { _ in
+      DispatchQueue.main.async(execute: tell)
+    }
+    heatNotices = notices
+    tell()
   }
 
   private var picture: [String: Any?] {
@@ -279,8 +295,10 @@ final class CameraSession {
   private func shutDown(then: @escaping () -> Void) {
     phase = .closed
     interruptions = nil
+    heatNotices = nil
     rotation = nil
     detectors = [:]
+    Senses.useGravity(false)
     tools.textures.unregisterTexture(textureId)
 
     openAnswer?(.failure(.closed))
@@ -327,7 +345,8 @@ final class CameraSession {
     let old = detectors
     detectors = [:]
     for one in settings {
-      let running = old[one.key].flatMap { $0.settings == one ? $0 : nil }
+      let running = old[one.key].flatMap { $0.settings.runsLike(one) ? $0 : nil }
+      running?.pace(as: one)
       detectors[one.key] =
         running
         ?? RunningDetector(
@@ -339,6 +358,7 @@ final class CameraSession {
             DispatchQueue.main.async { self?.heard(reason, of: detector) }
           })
     }
+    Senses.useGravity(settings.contains { $0.kind == .signals })
     pipeline.use(Array(detectors.values)) { DispatchQueue.main.async(execute: then) }
   }
 
@@ -347,11 +367,22 @@ final class CameraSession {
 
     var result = finding.map
     result["detector"] = detector.settings.key
+    if case .signals = finding { result.merge(sensed) { $1 } }
     if case .frame = finding {
       report("frame", result)
     } else {
       report("result", result)
     }
+  }
+
+  /// What the signals say beside the picture.
+  private var sensed: [String: Any?] {
+    [
+      "gravity": Senses.gravity(
+        quarterTurns: rotation?.quarterTurns ?? 0, isFront: device?.position == .front),
+      "lensAngle": device.flatMap { Senses.lensAngle(of: $0, picture: size) },
+      "frames": pipeline.delivered,
+    ]
   }
 
   private func heard(_ reason: String?, of detector: RunningDetector) {
@@ -611,6 +642,20 @@ extension Finding {
       return [
         "bytes": FlutterStandardTypedData(bytes: picture.data), "width": picture.width,
         "height": picture.height,
+      ]
+    case .objects(let found):
+      // Typed lists, not a map for every object.
+      return [
+        "boxes": FlutterStandardTypedData(float32: found.boxes.withUnsafeBytes { Data($0) }),
+        "scores": FlutterStandardTypedData(float32: found.scores.withUnsafeBytes { Data($0) }),
+        "indices": FlutterStandardTypedData(int32: found.indices.withUnsafeBytes { Data($0) }),
+        "took": found.took, "unit": found.unit,
+      ]
+    case .signals(let found):
+      return [
+        "sharpness": found.sharpness, "brightness": found.brightness,
+        "sideways": found.motion.sideways, "up": found.motion.up, "scale": found.motion.scale,
+        "confidence": found.motion.confidence,
       ]
     }
   }

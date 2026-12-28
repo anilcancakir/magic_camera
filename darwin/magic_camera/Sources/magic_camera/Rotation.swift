@@ -36,6 +36,30 @@ final class Rotation {
     angle = current()
   }
 
+  /// What the top of the window is turned from the top of the device: 1 where the device's right
+  /// edge is up. 0 on a Mac.
+  var quarterTurns: Int {
+    #if os(iOS)
+      switch orientation {
+      case .landscapeRight: return 1
+      case .portraitUpsideDown: return 2
+      case .landscapeLeft: return 3
+      default: return 0
+      }
+    #else
+      return 0
+    #endif
+  }
+
+  #if os(iOS)
+    private var orientation: UIInterfaceOrientation? {
+      let scene =
+        view?.window?.windowScene
+        ?? UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first
+      return scene?.interfaceOrientation
+    }
+  #endif
+
   /// Called for every frame too: before iOS 17 nothing says that a window has turned.
   func refresh() {
     let current = self.current()
@@ -53,10 +77,7 @@ final class Rotation {
     }
 
     #if os(iOS)
-      let scene =
-        view?.window?.windowScene
-        ?? UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first
-      switch scene?.interfaceOrientation {
+      switch orientation {
       case .landscapeRight: return Self.angle(of: .landscapeRight, isFront: isFront)
       case .landscapeLeft: return Self.angle(of: .landscapeLeft, isFront: isFront)
       case .portraitUpsideDown: return Self.angle(of: .portraitUpsideDown, isFront: isFront)

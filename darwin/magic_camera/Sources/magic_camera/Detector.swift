@@ -5,14 +5,14 @@ import Vision
 /// One detector as Dart describes it.
 struct DetectorSettings: Equatable {
   enum Kind: String {
-    case codes, labels, model, frames
+    case codes, labels, model, frames, objects, signals
   }
 
   let key: String
   let kind: Kind
 
   /// Seconds.
-  let every: TimeInterval
+  var every: TimeInterval
   let formats: [String]?
   let asset: String?
   let maxSide: Int?
@@ -29,7 +29,14 @@ struct DetectorSettings: Equatable {
   }
 
   /// What Dart is told when this detector does not run.
-  var issue: String { kind == .model ? "modelFailed" : "unsupportedPlatform" }
+  var issue: String { kind == .model || kind == .objects ? "modelFailed" : "unsupportedPlatform" }
+
+  /// Whether `other` runs what this one does, however often.
+  func runsLike(_ other: DetectorSettings) -> Bool {
+    var paced = other
+    paced.every = every
+    return paced == self
+  }
 }
 
 /// What one picture held, before any threshold of the app.
@@ -37,6 +44,8 @@ enum Finding {
   case codes([[String: Any]])
   case labels([[String: Any]])
   case frame(JPEGPicture)
+  case objects(ObjectsFound)
+  case signals(SignalsFound)
 }
 
 /// Looks at one picture at a time, never on two threads at once.
@@ -59,17 +68,27 @@ struct AnalyserFactory {
       return CodeAnalyser(formats: settings.formats)
     case .frames:
       return FrameAnalyser(maxSide: settings.maxSide, quality: settings.quality ?? 80)
+    case .signals:
+      return SignalAnalyser(side: settings.maxSide ?? 160)
+    case .objects:
+      // It tries each unit with a picture itself.
+      let source = try self.source(of: settings)
+      return try ObjectAnalyser { try self.models.model(at: source, units: $0) }
     case .labels:
       analyser = try LabelAnalyser()
     case .model:
-      guard let asset = settings.asset, let source = locate(asset) else {
-        throw PictureError(message: "The app has no asset \(settings.asset ?? "for the model").")
-      }
-      analyser = try ModelAnalyser(models.model(at: source))
+      analyser = try ModelAnalyser(models.model(at: source(of: settings)))
     }
 
     _ = try analyser.analyse(.blank())
     return analyser
+  }
+
+  private func source(of settings: DetectorSettings) throws -> URL {
+    guard let asset = settings.asset, let source = locate(asset) else {
+      throw PictureError(message: "The app has no asset \(settings.asset ?? "for the model").")
+    }
+    return source
   }
 }
 
@@ -212,8 +231,11 @@ final class FrameAnalyser: Analyser {
 
 /// A detector of a session: it takes the frames it has time for.
 final class RunningDetector {
-  let settings: DetectorSettings
+  /// Main thread only after the start; its interval may change.
+  private(set) var settings: DetectorSettings
 
+  /// What it was made as, for its own queue.
+  private let made: DetectorSettings
   private let gate: FrameGate
   private let queue: DispatchQueue
   private var analyser: Analyser?
@@ -231,6 +253,7 @@ final class RunningDetector {
     onIssue: @escaping (RunningDetector, String?) -> Void
   ) {
     self.settings = settings
+    made = settings
     self.onFinding = onFinding
     self.onIssue = onIssue
     gate = FrameGate(every: settings.every)
@@ -247,6 +270,11 @@ final class RunningDetector {
     }
   }
 
+  func pace(as next: DetectorSettings) {
+    settings = next
+    gate.every = next.every
+  }
+
   /// Takes the frame, or drops it. `time` is in seconds.
   func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) {
     guard gate.enter(at: time) else { return }
@@ -259,6 +287,7 @@ final class RunningDetector {
 
   private func analyse(_ buffer: CVPixelBuffer) {
     guard let analyser = analyser else { return }
+    let issue = made.issue
 
     do {
       let finding = try analyser.analyse(.frame(buffer))
@@ -266,7 +295,7 @@ final class RunningDetector {
       hasIssue = false
       onFinding(self, finding)
     } catch {
-      if !hasIssue { onIssue(self, settings.issue) }
+      if !hasIssue { onIssue(self, issue) }
       hasIssue = true
     }
   }

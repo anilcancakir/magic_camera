@@ -109,6 +109,133 @@ check(
   (try? factory.analyser(for: settings("model", ["asset": "other_7386.jpg"]))) == nil,
   "a file that is no model is refused")
 
+// MARK: - The app's own detection model
+
+/// A frame of `width` by `height` with red over the given shares of it, on white.
+func redArea(_ width: Int, _ height: Int, _ area: CGRect) -> CVPixelBuffer {
+  let white = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+  // Core Image counts from the bottom left.
+  let red = CIImage(color: .red).cropped(
+    to: CGRect(
+      x: area.minX * Double(width), y: (1 - area.maxY) * Double(height),
+      width: area.width * Double(width), height: area.height * Double(height)))
+  return frame(red.composited(over: white), width: width, height: height)
+}
+
+func objects(_ finding: Finding) -> ObjectsFound? {
+  guard case .objects(let found) = finding else { return nil }
+  return found
+}
+
+/// Within what one pixel of the model's input can tell.
+func lies(_ found: ObjectsFound?, at area: CGRect) -> Bool {
+  guard let found = found, found.boxes.count == 4 else { return false }
+  let expected = [area.minX, area.minY, area.width, area.height]
+  return zip(found.boxes, expected).allSatisfy { abs(Double($0) - Double($1)) < 0.03 }
+    && found.scores == [1] && found.indices == [1]
+}
+
+let area = CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25)
+let models = ModelStore(directory: cache.appendingPathExtension("objects"))
+let detection = AnalyserFactory(
+  models: models,
+  locate: { fixtures.appendingPathComponent("objects").appendingPathComponent($0) })
+for file in ["red_area.mlmodel", "red_area.mlpackage.tar"] {
+  let model = try detection.analyser(for: settings("objects", ["asset": file]))
+  for (width, height) in [(640, 360), (360, 640)] {
+    let found = objects(try model.analyse(.frame(redArea(width, height, area))))
+    check(
+      lies(found, at: area), "\(file) finds the red in a \(width)x\(height) frame",
+      "\(found.map { "\($0.boxes) \($0.scores) \($0.indices)" } ?? "nothing")")
+    check(
+      (found?.took ?? -1) >= 0 && ["neural", "graphics", "processor"].contains(found?.unit ?? ""),
+      "it says how long it ran and on what")
+  }
+  let none = objects(try model.analyse(.frame(redArea(640, 360, .zero))))
+  check(none?.scores.isEmpty == true, "\(file) finds nothing without red")
+}
+for wrong in ["../red_or_blue.mlmodel", "red_area.tflite", "../other_7386.jpg"] {
+  check(
+    (try? detection.analyser(for: settings("objects", ["asset": wrong]))) == nil,
+    "\(wrong) is no detection model")
+}
+try FileManager.default.removeItem(at: cache.appendingPathExtension("objects"))
+
+let rows: [[Float]] = [
+  [0, 0, 10, 10, 0.2, 1], [50, 50, 60, 60, 0.9, 2], [20, 20, 30, 30, 0.04, 3],
+  [40, 40, 40, 50, 0.8, 4],
+]
+let square = Letterbox(width: 100, height: 100, inputWidth: 100, inputHeight: 100)
+let decoded2 = decodeDetections(count: rows.count, letterbox: square) { rows[$0][$1] }
+check(
+  decoded2.map { $0.index } == [2, 1],
+  "rows under the floor and empty boxes are left out, the surest first", "\(decoded2)")
+let wideInput = Letterbox(width: 1920, height: 1080, inputWidth: 640, inputHeight: 640)
+check(
+  wideInput.content == CGRect(x: 0, y: 140, width: 640, height: 360)
+    && wideInput.box(160, 230, 320, 500) == CGRect(x: 0.25, y: 0.25, width: 0.25, height: 0.75),
+  "a wide picture has grey above and below")
+let tallInput = Letterbox(width: 1080, height: 1920, inputWidth: 640, inputHeight: 640)
+check(
+  tallInput.content == CGRect(x: 140, y: 0, width: 360, height: 640)
+    && tallInput.box(140, 320, 320, 480) == CGRect(x: 0, y: 0.5, width: 0.5, height: 0.25),
+  "a tall picture has grey at its sides")
+func boxed(_ height: Double, _ score: Float) -> Found {
+  Found(box: CGRect(x: 0, y: 0, width: 0.5, height: height), score: score, index: 0)
+}
+check(
+  withoutOverlaps([boxed(0.3, 0.7), boxed(0.45, 0.8), boxed(0.5, 0.9)])
+    == [boxed(0.5, 0.9), boxed(0.3, 0.7)],
+  "only a box that covers a better one by more than 0.7 goes")
+
+struct Broken: Error {}
+var broken2: Set<String> = []
+let fallback = try Fallback(["a", "b", "c"]) { unit -> String in
+  if unit == "a" { throw Broken() }
+  return unit
+}
+func runs() -> String? {
+  try? fallback.run { model in
+    if broken2.contains(model) { throw Broken() }
+    return model
+  }
+}
+let first = runs()
+broken2 = ["b"]
+let second = runs()
+broken2 = ["b", "c"]
+check(
+  first == "b" && second == "c" && runs() == nil,
+  "the first unit that runs is taken, and left once")
+
+// MARK: - An archive
+
+func archive(_ name: String, type: Character = "0") -> Data {
+  var header = [UInt8](repeating: 0, count: 512)
+  func put(_ text: String, _ at: Int) {
+    for (i, byte) in text.utf8.enumerated() { header[at + i] = byte }
+  }
+  put(name, 0)
+  put("00000000001", 124)
+  put(String(type), 156)
+  put("ustar", 257)
+  var content = [UInt8](repeating: 0, count: 512)
+  content[0] = 65
+  return Data(header + content + [UInt8](repeating: 0, count: 1024))
+}
+
+let into = cache.appendingPathExtension("tar").appendingPathComponent("inside")
+try Tar.unpack(archive("folder/./file"), into: into)
+check(
+  (try? Data(contentsOf: into.appendingPathComponent("folder/file"))) == Data([65]),
+  "a file of an archive is unpacked")
+for name in ["../outside", "folder/../../outside", "/outside"] {
+  check((try? Tar.unpack(archive(name), into: into)) == nil, "\(name) is refused")
+}
+check((try? Tar.unpack(archive("link", type: "2"), into: into)) == nil, "a link is refused")
+check((try? Tar.unpack(Data([UInt8](repeating: 1, count: 1024)), into: into)) == nil, "so is no archive")
+try FileManager.default.removeItem(at: cache.appendingPathExtension("tar"))
+
 // MARK: - A detector of a session
 
 let issues = DispatchSemaphore(value: 0)

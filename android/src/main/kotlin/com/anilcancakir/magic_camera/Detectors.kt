@@ -153,7 +153,7 @@ internal class Detectors(
             } finally {
                 frame.release()
             }
-            val onRead = { reading: Reading -> main.post { finish(reading, Box.WHOLE) }.let {} }
+            val onRead: (Reading) -> Unit = { reading -> main.post { finish(reading, Box.WHOLE) } }
             try {
                 Readers.objects.use(spec, { readerOf(context, spec) }, onRead) { reader, done ->
                     reader.read(Picture.Photo(upright), done)

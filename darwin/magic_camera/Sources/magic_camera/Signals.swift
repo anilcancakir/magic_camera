@@ -20,23 +20,38 @@ struct Grey {
     let scale = long > side ? Double(side) / Double(long) : 1
     let outWidth = max(1, Int((Double(width) * scale).rounded()))
     let outHeight = max(1, Int((Double(height) * scale).rounded()))
-    var pixels = [Int](repeating: 0, count: outWidth * outHeight)
-    for y in 0..<outHeight {
-      let top = y * height / outHeight
-      let rows = max(1, (y + 1) * height / outHeight - top)
-      let down = min(rows, mostSamples)
-      for x in 0..<outWidth {
-        let left = x * width / outWidth
-        let columns = max(1, (x + 1) * width / outWidth - left)
-        let across = min(columns, mostSamples)
-        var sum = 0
-        for i in 0..<down {
-          for j in 0..<across {
-            sum += luma(
-              left + (2 * j + 1) * columns / (2 * across), top + (2 * i + 1) * rows / (2 * down))
+    // The same columns in every row, so their places are found once.
+    let taken = (0..<outWidth).map { x -> (first: Int, across: Int, columns: Int) in
+      let left = x * width / outWidth
+      let columns = max(1, (x + 1) * width / outWidth - left)
+      return (left, min(columns, mostSamples), columns)
+    }
+    var places: [Int] = []
+    places.reserveCapacity(outWidth * mostSamples)
+    for one in taken {
+      for j in 0..<mostSamples {
+        places.append(one.first + (2 * min(j, one.across - 1) + 1) * one.columns / (2 * one.across))
+      }
+    }
+    let pixels = taken.withUnsafeBufferPointer { taken in
+      places.withUnsafeBufferPointer { places in
+        [Int](unsafeUninitializedCapacity: outWidth * outHeight) { pixels, made in
+          for y in 0..<outHeight {
+            let top = y * height / outHeight
+            let rows = max(1, (y + 1) * height / outHeight - top)
+            let down = min(rows, mostSamples)
+            for x in 0..<outWidth {
+              let across = taken[x].across
+              var sum = 0
+              for i in 0..<down {
+                let row = top + (2 * i + 1) * rows / (2 * down)
+                for j in 0..<across { sum &+= luma(places[x * mostSamples + j], row) }
+              }
+              pixels[y * outWidth + x] = (sum + across * down / 2) / (across * down)
+            }
           }
+          made = outWidth * outHeight
         }
-        pixels[y * outWidth + x] = (sum + across * down / 2) / (across * down)
       }
     }
     return Grey(width: outWidth, height: outHeight, pixels: pixels)

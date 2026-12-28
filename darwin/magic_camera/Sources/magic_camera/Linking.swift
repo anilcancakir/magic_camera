@@ -1,5 +1,24 @@
 import Foundation
 
+#if arch(arm64) && canImport(_Builtin_intrinsics)
+  import _Builtin_intrinsics
+#endif
+
+/// The differing bits of one corner and the one at `other`, with the processor's vector count.
+@inline(__always)
+private func bitsBetween(
+  _ first: SIMD16<UInt8>, _ second: SIMD16<UInt8>, _ other: UnsafePointer<SIMD16<UInt8>>
+) -> Int {
+  #if arch(arm64) && canImport(_Builtin_intrinsics)
+    return Int(vaddlvq_u8(vcntq_u8(first ^ other[0]) &+ vcntq_u8(second ^ other[1])))
+  #else
+    let one = unsafeBitCast(first ^ other[0], to: SIMD2<UInt64>.self)
+    let two = unsafeBitCast(second ^ other[1], to: SIMD2<UInt64>.self)
+    return one[0].nonzeroBitCount + one[1].nonzeroBitCount + two[0].nonzeroBitCount
+      + two[1].nonzeroBitCount
+  #endif
+}
+
 // Which corners of one picture are which of another. Linking.kt does the same.
 
 /// A corner of the first picture and one of the second that look alike.
@@ -33,24 +52,22 @@ enum Linking {
     if from == 0 || to < 2 { return [] }
 
     var found: [Match] = []
-    a.words.withUnsafeBufferPointer { own in
-      b.words.withUnsafeBufferPointer { other in
+    found.reserveCapacity(from)
+    a.words.withUnsafeBytes { ownBytes in
+      b.words.withUnsafeBytes { otherBytes in
+        // A corner is two vectors, without a check of bounds or of uniqueness.
+        let own = ownBytes.baseAddress!.assumingMemoryBound(to: SIMD16<UInt8>.self)
+        let other = otherBytes.baseAddress!.assumingMemoryBound(to: SIMD16<UInt8>.self)
         for i in 0..<from {
-          let first = own[4 * i]
-          let second = own[4 * i + 1]
-          let third = own[4 * i + 2]
-          let fourth = own[4 * i + 3]
+          let first = own[2 * i]
+          let second = own[2 * i + 1]
           var best = 257
           var next = 257
           var at = 0
+          var train = other
           for j in 0..<to {
-            var distance =
-              (first ^ other[4 * j]).nonzeroBitCount + (second ^ other[4 * j + 1]).nonzeroBitCount
-            // Half the bits already say that it is not among the two nearest.
-            if distance >= next { continue }
-            distance +=
-              (third ^ other[4 * j + 2]).nonzeroBitCount
-              + (fourth ^ other[4 * j + 3]).nonzeroBitCount
+            let distance = bitsBetween(first, second, train)
+            train += 2
             if distance < best {
               next = best
               best = distance
@@ -89,9 +106,12 @@ enum Linking {
 
     for _ in 0..<surfaces {
       if left.count < leastLeft { break }
+      // A surface with fewer points than these is not taken, so it is not looked for long.
+      let least = max(leastAgreeing, Int((leastShare * Double(left.count)).rounded(.up)))
       guard
         let agreeing = Homography.agreeing(
-          points, among: left, reach: reach / unit, tries: mostTries, random: &random),
+          points, among: left, reach: reach / unit, least: least, tries: mostTries,
+          random: &random),
         agreeing.count >= leastAgreeing,
         Double(agreeing.count) >= leastShare * Double(left.count)
       else { break }
@@ -123,82 +143,145 @@ struct Point {
 
 /// A flat surface seen from two places: u = (a x + b y + c) / (g x + h y + 1) and alike for v.
 enum Homography {
-  /// The points that agree with the best surface found by RANSAC, null without one.
+  /// A surface that holds `least` points is drawn in far fewer tries than this, but four noisy
+  /// ones do not always give it, so no search ends before.
+  private static let fewestTries = 100
+
+  /// The points that agree with the best surface found by RANSAC, null without one. It gives up
+  /// once a surface with `least` points would have been drawn.
   static func agreeing(
-    _ points: [Point], among: [Int], reach: Double, tries: Int, random: inout SeededRandom
+    _ points: [Point], among: [Int], reach: Double, least: Int, tries: Int,
+    random: inout SeededRandom
   ) -> [Int]? {
     if among.count < 4 { return nil }
 
+    return withUnsafeTemporaryAllocation(of: Double.self, capacity: 72) { system in
+      points.withUnsafeBufferPointer { points in
+        among.withUnsafeBufferPointer { among in
+          search(
+            points, among, reach: reach, least: least, tries: tries, system: system,
+            random: &random)
+        }
+      }
+    }
+  }
+
+  /// Tries enough to have drawn four points of `share` of all with 99.5 %.
+  private static func enough(_ share: Double, of tries: Int) -> Int {
+    let all = log(1 - share * share * share * share)
+    return all < 0 ? Int(min(Double(tries), (log(0.005) / all).rounded(.up))) : tries
+  }
+
+  private static func search(
+    _ points: UnsafeBufferPointer<Point>, _ among: UnsafeBufferPointer<Int>, reach: Double,
+    least: Int, tries: Int, system: UnsafeMutableBufferPointer<Double>,
+    random: inout SeededRandom
+  ) -> [Int]? {
     var best: [Int] = []
-    var needed = tries
+    let share = min(1, Double(least) / Double(among.count))
+    let longest = share < 1 ? max(min(tries, fewestTries), enough(share, of: tries)) : tries
+    var needed = longest
     var attempt = 0
     while attempt < needed {
       attempt += 1
-      var sample: [Int] = []
-      while sample.count < 4 {
+      var sample = (-1, -1, -1, -1)
+      var drawn = 0
+      while drawn < 4 {
         let one = among[random.next(among.count)]
-        if !sample.contains(one) { sample.append(one) }
+        if one == sample.0 || one == sample.1 || one == sample.2 || one == sample.3 { continue }
+        switch drawn {
+        case 0: sample.0 = one
+        case 1: sample.1 = one
+        case 2: sample.2 = one
+        default: sample.3 = one
+        }
+        drawn += 1
       }
-      guard let surface = solve(points, sample) else { continue }
+      let four = withUnsafeBytes(of: &sample) { bytes in
+        solve(points, bytes.bindMemory(to: Int.self), system)
+      }
+      guard let surface = four, holds(surface, points, among, reach, moreThan: best.count)
+      else { continue }
 
-      let fitting = within(surface, points, among, reach)
-      if fitting.count <= best.count { continue }
-
-      best = fitting
-      // Enough tries to have drawn four good points with 99.5 %.
-      let share = Double(best.count) / Double(among.count)
-      if share >= 1 { break }
-      let all = log(1 - share * share * share * share)
-      if all < 0 { needed = min(tries, Int((log(0.005) / all).rounded(.up))) }
+      best = within(surface, points, among, reach)
+      let found = Double(best.count) / Double(among.count)
+      if found >= 1 { break }
+      needed = min(longest, enough(found, of: tries))
     }
 
     // Once more from everything that agreed.
-    guard best.count >= 4, let surface = solve(points, best) else { return nil }
+    guard best.count >= 4,
+      let surface = best.withUnsafeBufferPointer({ solve(points, $0, system) })
+    else { return nil }
     let refitted = within(surface, points, among, reach)
     return refitted.count >= best.count ? refitted : best
   }
 
-  private static func within(
-    _ h: [Double], _ points: [Point], _ among: [Int], _ reach: Double
-  ) -> [Int] {
-    among.filter { i in
-      let p = points[i]
-      let w = h[6] * p.x + h[7] * p.y + 1
-      if w <= 1e-6 { return false }
-      let du = (h[0] * p.x + h[1] * p.y + h[2]) / w - p.u
-      let dv = (h[3] * p.x + h[4] * p.y + h[5]) / w - p.v
-      return du * du + dv * dv <= reach * reach
-    }
+  @inline(__always)
+  private static func fits(_ h: SIMD8<Double>, _ p: Point, _ reach: Double) -> Bool {
+    let w = h[6] * p.x + h[7] * p.y + 1
+    if w <= 1e-6 { return false }
+    let du = (h[0] * p.x + h[1] * p.y + h[2]) / w - p.u
+    let dv = (h[3] * p.x + h[4] * p.y + h[5]) / w - p.v
+    return du * du + dv * dv <= reach * reach
   }
 
-  /// Least squares over the normal equations of the taken points, exact for four.
-  private static func solve(_ points: [Point], _ taken: [Int]) -> [Double]? {
-    var system = [[Double]](repeating: [Double](repeating: 0, count: 9), count: 8)
-    func add(_ row: [Double], _ value: Double) {
+  /// Whether more than `count` points agree, which ends as soon as they can not.
+  private static func holds(
+    _ h: SIMD8<Double>, _ points: UnsafeBufferPointer<Point>, _ among: UnsafeBufferPointer<Int>,
+    _ reach: Double, moreThan count: Int
+  ) -> Bool {
+    var misses = among.count - count
+    for i in among where !fits(h, points[i], reach) {
+      misses -= 1
+      if misses <= 0 { return false }
+    }
+    return misses > 0
+  }
+
+  private static func within(
+    _ h: SIMD8<Double>, _ points: UnsafeBufferPointer<Point>, _ among: UnsafeBufferPointer<Int>,
+    _ reach: Double
+  ) -> [Int] {
+    among.filter { fits(h, points[$0], reach) }
+  }
+
+  /// Least squares over the normal equations of the taken points, exact for four. `system` holds
+  /// 8 rows of 9.
+  private static func solve(
+    _ points: UnsafeBufferPointer<Point>, _ taken: UnsafeBufferPointer<Int>,
+    _ system: UnsafeMutableBufferPointer<Double>
+  ) -> SIMD8<Double>? {
+    system.initialize(repeating: 0)
+    func add(_ row: SIMD8<Double>, _ value: Double) {
       for i in 0..<8 where row[i] != 0 {
-        for j in 0..<8 { system[i][j] += row[i] * row[j] }
-        system[i][8] += row[i] * value
+        for j in 0..<8 { system[9 * i + j] += row[i] * row[j] }
+        system[9 * i + 8] += row[i] * value
       }
     }
     for i in taken {
       let p = points[i]
-      add([p.x, p.y, 1, 0, 0, 0, -p.u * p.x, -p.u * p.y], p.u)
-      add([0, 0, 0, p.x, p.y, 1, -p.v * p.x, -p.v * p.y], p.v)
+      add(SIMD8(p.x, p.y, 1, 0, 0, 0, -p.u * p.x, -p.u * p.y), p.u)
+      add(SIMD8(0, 0, 0, p.x, p.y, 1, -p.v * p.x, -p.v * p.y), p.v)
     }
 
     for column in 0..<8 {
       var pivot = column
-      for row in column + 1..<8 where abs(system[row][column]) > abs(system[pivot][column]) {
+      for row in column + 1..<8 where abs(system[9 * row + column]) > abs(system[9 * pivot + column]) {
         pivot = row
       }
       // Points on a line hold no surface.
-      if abs(system[pivot][column]) < 1e-9 { return nil }
-      system.swapAt(column, pivot)
+      if abs(system[9 * pivot + column]) < 1e-9 { return nil }
+      if pivot != column {
+        for j in 0..<9 { system.swapAt(9 * column + j, 9 * pivot + j) }
+      }
       for row in 0..<8 where row != column {
-        let factor = system[row][column] / system[column][column]
-        for j in column..<9 { system[row][j] -= factor * system[column][j] }
+        let factor = system[9 * row + column] / system[9 * column + column]
+        for j in column..<9 { system[9 * row + j] -= factor * system[9 * column + j] }
       }
     }
-    return (0..<8).map { system[$0][8] / system[$0][$0] }
+    var surface = SIMD8<Double>()
+    for i in 0..<8 { surface[i] = system[9 * i + 8] / system[9 * i + i] }
+    return surface
   }
 }

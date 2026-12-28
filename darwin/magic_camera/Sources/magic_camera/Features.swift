@@ -9,8 +9,8 @@ struct Features {
   var x: [Float] = []
   var y: [Float] = []
 
-  /// Four words, 256 bits, a corner.
-  var words: [UInt64] = []
+  /// Two vectors, 256 bits, a corner: each lies on 16 bytes, as the distance loop reads them.
+  var words: [SIMD2<UInt64>] = []
 
   var count: Int { x.count }
 }
@@ -30,11 +30,24 @@ struct SeededRandom {
   }
 }
 
+/// All bits of every lane of `mask` that holds. The standard library's own choosing between two
+/// vectors runs lane by lane.
+@inline(__always)
+private func lanes(_ mask: SIMDMask<SIMD16<Int8>>) -> SIMD16<UInt8> {
+  unsafeBitCast(mask, to: SIMD16<UInt8>.self)
+}
+
+@inline(__always)
+private func isEmpty(_ vector: SIMD16<UInt8>) -> Bool {
+  let halves = unsafeBitCast(vector, to: SIMD2<UInt64>.self)
+  return halves[0] | halves[1] == 0
+}
+
 /// The long side of the grey copy that features are read from.
 let featureSide = 640
 
 enum FeatureReader {
-  private static let most = 1200
+  private static let most = 600
   private static let fastThreshold = 8
   private static let levels = 8
   private static let levelScale = 1.2
@@ -128,7 +141,8 @@ enum FeatureReader {
       let levelHeight = (Double(grey.height) / scale + 0.5).rounded(.down)
       found.x.append(Float((Double(corner.x) + 0.5) / levelWidth))
       found.y.append(Float((Double(corner.y) + 0.5) / levelHeight))
-      found.words += [corner.words.0, corner.words.1, corner.words.2, corner.words.3]
+      found.words.append(SIMD2(corner.words.0, corner.words.1))
+      found.words.append(SIMD2(corner.words.2, corner.words.3))
     }
     return found
   }
@@ -137,28 +151,34 @@ enum FeatureReader {
   private static func resized(
     _ pixels: [Int32], _ width: Int, _ height: Int, _ outWidth: Int, _ outHeight: Int
   ) -> [Int32] {
-    var out = [Int32](repeating: 0, count: outWidth * outHeight)
     let columns: [(Int, Int, Int32)] = (0..<outWidth).map {
       let at = max(0, (2 * $0 + 1) * width * 1024 / outWidth - 1024)
       let first = min(at >> 11, width - 1)
       return (first, min(first + 1, width - 1), Int32(at & 2047))
     }
-    for y in 0..<outHeight {
-      let at = max(0, (2 * y + 1) * height * 1024 / outHeight - 1024)
-      let first = min(at >> 11, height - 1)
-      let top = first * width
-      let bottom = min(first + 1, height - 1) * width
-      let down = Int32(at & 2047)
-      for x in 0..<outWidth {
-        let (left, right, across) = columns[x]
-        let upper = pixels[top + left] * (2048 - across) + pixels[top + right] * across
-        let lower = pixels[bottom + left] * (2048 - across) + pixels[bottom + right] * across
-        // Swift binds a shift tighter than a product.
-        let value = (upper >> 4) * (2048 - down) + (lower >> 4) * down + (1 << 17)
-        out[y * outWidth + x] = value >> 18
+    let count = outWidth * outHeight
+    return pixels.withUnsafeBufferPointer { image in
+      columns.withUnsafeBufferPointer { columns in
+        [Int32](unsafeUninitializedCapacity: count) { out, made in
+          for y in 0..<outHeight {
+            let at = max(0, (2 * y + 1) * height * 1024 / outHeight - 1024)
+            let first = min(at >> 11, height - 1)
+            let top = first * width
+            let bottom = min(first + 1, height - 1) * width
+            let down = Int32(at & 2047)
+            for x in 0..<outWidth {
+              let (left, right, across) = columns[x]
+              let upper = image[top + left] &* (2048 &- across) &+ image[top + right] &* across
+              let lower = image[bottom + left] &* (2048 &- across) &+ image[bottom + right] &* across
+              // Swift binds a shift tighter than a product.
+              let value = (upper >> 4) &* (2048 &- down) &+ (lower >> 4) &* down &+ (1 << 17)
+              out[y * outWidth + x] = value >> 18
+            }
+          }
+          made = count
+        }
       }
     }
-    return out
   }
 
   private static func read(
@@ -228,51 +248,85 @@ enum FeatureReader {
   }
 
   /// FAST 9 of 16: the sum of what the ring differs beyond the threshold, 0 for no corner.
+  /// Sixteen pixels are looked at at once, and the sum is taken of the corners only.
   private static func fast(_ image: UnsafeBufferPointer<Int32>, width: Int, height: Int) -> [Int32] {
     let offsets = (0..<16).map { ringY[$0] * width + ringX[$0] }
     let threshold = Int32(fastThreshold)
+    let bytes = image.map { UInt8(truncatingIfNeeded: $0) }
     var scores = [Int32](repeating: 0, count: width * height)
+    let first = border - 1
+    let end = width - border + 1
     offsets.withUnsafeBufferPointer { ring in
-     for y in border - 1..<height - border + 1 {
-      for x in border - 1..<width - border + 1 {
-        let at = y * width + x
-        let high = image[at] + threshold
-        let low = image[at] - threshold
+      bytes.withUnsafeBytes { raw in
+        scores.withUnsafeMutableBufferPointer { scores in
+          let base = raw.baseAddress!
+          @inline(__always)
+          func load(_ at: Int) -> SIMD16<UInt8> {
+            base.loadUnaligned(fromByteOffset: at, as: SIMD16<UInt8>.self)
+          }
 
-        // Nine in a row hold at least two of the four at the compass points.
-        var brighter = 0
-        var darker = 0
-        for i in stride(from: 0, to: 16, by: 4) {
-          let value = image[at + ring[i]]
-          if value > high { brighter += 1 }
-          if value < low { darker += 1 }
-        }
-        if brighter < 2 && darker < 2 { continue }
+          for y in border - 1..<height - border + 1 {
+            var x = first
+            while x < end {
+              // The last block of a row ends on its end, over pixels that were looked at.
+              let left = min(x, end - 16)
+              x = left + 16
+              let at = y * width + left
+              let centre = load(at)
+              let step = SIMD16<UInt8>(repeating: UInt8(fastThreshold))
+              let most = SIMD16<UInt8>(repeating: UInt8(255 - fastThreshold))
+              // Held inside 0...255, where nothing is brighter or darker than the edge.
+              let high = step &+ ((centre & lanes(centre .< most)) | (most & lanes(centre .>= most)))
+              let low = ((centre & lanes(centre .> step)) | (step & lanes(centre .<= step))) &- step
 
-        var light: UInt32 = 0
-        var dark: UInt32 = 0
-        var sum: Int32 = 0
-        for i in 0..<16 {
-          let value = image[at + ring[i]]
-          if value > high {
-            light |= 1 << UInt32(i)
-            sum += value - high
-          } else if value < low {
-            dark |= 1 << UInt32(i)
-            sum += low - value
+              // Nine in a row hold one of any two opposite ring points.
+              let north = load(at + ring[0])
+              let south = load(at + ring[8])
+              let east = load(at + ring[4])
+              let west = load(at + ring[12])
+              let bright =
+                (lanes(north .> high) | lanes(south .> high))
+                & (lanes(east .> high) | lanes(west .> high))
+              let dim =
+                (lanes(north .< low) | lanes(south .< low))
+                & (lanes(east .< low) | lanes(west .< low))
+              if isEmpty(bright | dim) { continue }
+
+              // The length of the run of brighter and of darker points, and its longest.
+              var light = SIMD16<UInt8>()
+              var dark = SIMD16<UInt8>()
+              var found = SIMD16<UInt8>()
+              let one = SIMD16<UInt8>(repeating: 1)
+              let eight = SIMD16<UInt8>(repeating: 8)
+              for i in 0..<24 {
+                let value = load(at + ring[i & 15])
+                light = (light &+ one) & lanes(value .> high)
+                dark = (dark &+ one) & lanes(value .< low)
+                found |= lanes(light .> eight) | lanes(dark .> eight)
+              }
+              if isEmpty(found) { continue }
+
+              for lane in 0..<16 where found[lane] != 0 {
+                let spot = at + lane
+                let above = image[spot] + threshold
+                let below = image[spot] - threshold
+                var sum: Int32 = 0
+                for i in 0..<16 {
+                  let value = image[spot + ring[i]]
+                  if value > above {
+                    sum += value - above
+                  } else if value < below {
+                    sum += below - value
+                  }
+                }
+                scores[spot] = sum
+              }
+            }
           }
         }
-        if hasNine(light) || hasNine(dark) { scores[at] = sum }
       }
-     }
     }
     return scores
-  }
-
-  private static func hasNine(_ mask: UInt32) -> Bool {
-    var run = mask | mask << 16
-    for _ in 0..<8 { run &= run >> 1 }
-    return run != 0
   }
 
   /// Harris' measure over 7 by 7 pixels.

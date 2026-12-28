@@ -62,11 +62,29 @@ class LinksTest {
         val wall = features("wall")
         val moved = features("moved")
 
-        assertEquals(1200, wall.count)
-        assertEquals(1200, moved.count)
+        assertEquals(599, wall.count)
+        assertEquals(599, moved.count)
         val link = Linking.link(wall, moved, 270.0, 360.0)
         assertEquals(200, link.size / 4)
         assertTrue(right(link, 3.0, ::turned) > 0.95)
+    }
+
+    @Test
+    fun `the time of features and links`() {
+        val pictures = listOf("wall", "moved", "layers", "layers_moved", "other").map(::picture)
+        val memory = FrameMemory()
+        val times =
+            (0 until 120)
+                .map { i ->
+                    val started = System.nanoTime()
+                    memory.add(FeatureReader.read(pictures[i % pictures.size]), 270, 360)
+                    (System.nanoTime() - started) / 1e6
+                }.drop(20)
+                .sorted()
+
+        println("features and links: p50 ${times[times.size / 2]} ms, p95 ${times[times.size * 95 / 100]} ms")
+        // Every third frame is a key frame, so the memory is in use while it is timed.
+        assertEquals(40, memory.keyCount)
     }
 
     @Test

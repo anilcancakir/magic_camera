@@ -39,7 +39,7 @@ internal class SeededRandom(
 internal const val FEATURE_SIDE = 640
 
 internal object FeatureReader {
-    private const val MOST = 1200
+    private const val MOST = 600
     private const val FAST_THRESHOLD = 8
     private const val LEVELS = 8
     private const val LEVEL_SCALE = 1.2
@@ -250,7 +250,12 @@ internal object FeatureReader {
                 val high = image[at] + FAST_THRESHOLD
                 val low = image[at] - FAST_THRESHOLD
 
-                // Nine in a row hold at least two of the four at the compass points.
+                // Nine in a row hold one of any two opposite ring points, which most pixels fail at
+                // once, and at least two of the four at the compass points.
+                val north = image[at + ring[0]]
+                val south = image[at + ring[8]]
+                if (north <= high && south <= high && north >= low && south >= low) continue
+
                 var brighter = 0
                 var darker = 0
                 for (i in 0 until 16 step 4) {

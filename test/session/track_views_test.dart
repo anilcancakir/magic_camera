@@ -286,7 +286,7 @@ void main() {
     });
     tearDown(() => CameraHub.fake = null);
 
-    Future<void> see(WidgetTester tester, int frame) async {
+    Future<void> see(WidgetTester tester, int frame, {Rect? area}) async {
       await native.report('result', <String, Object?>{
         'id': native.lastId,
         'detector': native.keyOf('objects'),
@@ -304,6 +304,13 @@ void main() {
         'fullHeight': 3840,
         'boxSharpness': Float32List.fromList(<double>[0.8]),
         'linked': 12,
+        if (area != null)
+          'area': <String, Object?>{
+            'left': area.left,
+            'top': area.top,
+            'width': area.width,
+            'height': area.height,
+          },
         'links': <Object?>[
           if (frame > 1)
             <String, Object?>{
@@ -348,6 +355,39 @@ void main() {
         for (final keep in keeps())
           if (keep['as'] != null) keep['as'],
       ], hasLength(1));
+
+      await session.dispose();
+    });
+
+    testWidgets('asks no more of a picture that is not there', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(tester);
+      for (int frame = 1; frame <= 3; frame++) {
+        await see(tester, frame);
+      }
+
+      expect(await session.cutOut(trackOf(session, 1)), isNull);
+      expect(await session.cutOut(trackOf(session, 1)), isNull);
+
+      expect(native.methods.where((String m) => m == 'render'), hasLength(1));
+
+      await session.dispose();
+    });
+
+    testWidgets('cuts within the part that the frame covers', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(tester);
+      for (int frame = 1; frame <= 3; frame++) {
+        await see(tester, frame, area: const Rect.fromLTWH(0.125, 0, 0.75, 1));
+      }
+
+      await session.cutOut(trackOf(session, 1));
+
+      final Map<Object?, Object?> area =
+          native.lastOf('render')['area']! as Map<Object?, Object?>;
+      expect(area['left'], 0.125);
 
       await session.dispose();
     });

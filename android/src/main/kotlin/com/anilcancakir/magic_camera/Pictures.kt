@@ -33,9 +33,13 @@ internal object Pictures {
     /** Everything that touches [store] runs here, in the order of the channel. */
     val queue: Executor = singleThread("magic_camera pictures")
 
+    /** Apart from [queue], where a drawing would hold up the raw frame and with it the detector. */
+    val drawings: Executor = singleThread("magic_camera drawings")
+
     val store =
         PictureStore(
             raw,
+            queue,
             encode = { raw -> orNull { encode(raw) } },
             cut = { picture, cut -> orNull { cut(picture, cut) } },
         )
@@ -46,11 +50,12 @@ internal object Pictures {
         queue.execute(store::clear)
     }
 
-    /** A JPEG, or null when the picture is not held. On [queue]. */
-    fun render(request: RenderRequest): ByteArray? {
-        val picture = store[request.picture] ?: return null
-
-        return compose(
+    /** A JPEG of what [request] asks for of [picture]. On [drawings]. */
+    fun render(
+        picture: KeptPicture,
+        request: RenderRequest,
+    ): ByteArray =
+        compose(
             picture.pixels(request.area),
             picture.turns,
             picture.isMirrored,
@@ -61,7 +66,6 @@ internal object Pictures {
             request.outlines,
             request.plates,
         ).toJpeg(request.quality)
-    }
 
     private fun encode(raw: Raw): KeptPicture {
         val image = raw.image

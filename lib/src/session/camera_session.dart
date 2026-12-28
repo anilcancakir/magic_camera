@@ -13,7 +13,6 @@ import '../platform/camera_platform.dart';
 import '../platform/native_event.dart';
 import '../tracking/point_link.dart';
 import '../tracking/surface.dart';
-import '../tracking/views.dart';
 import '../window/camera_viewport.dart';
 import '../window/camera_window.dart';
 import 'auto_capture.dart';
@@ -637,6 +636,7 @@ class CameraSession {
           size: event.size,
           quarterTurns: event.quarterTurns,
           mirrored: event.mirrored,
+          analysisSize: event.analysisSize,
         );
         _refresh();
       case NativeResult():
@@ -812,8 +812,7 @@ class CameraSession {
   /// what the last one showed.
   void _keepViews(ObjectFollower follower, List<CameraEvent> events) {
     _joinViews(events);
-    final ({int frame, FrameSize size, Duration at, Map<int, Sighting> things})?
-    shown = follower.takeShown();
+    final ShownFrame? shown = follower.takeShown();
     if (shown == null) return;
 
     _kept.see(
@@ -821,6 +820,7 @@ class CameraSession {
       frame: shown.frame,
       seen: shown.things,
       frameSize: shown.size,
+      area: shown.area,
       at: shown.at,
     );
   }

@@ -47,3 +47,16 @@ final class FrameGate {
     lock.unlock()
   }
 }
+
+extension Array {
+  /// Offers something to each in turn. Those that `take` it go behind the others, so that of
+  /// several who need the same thing none is always too late.
+  mutating func takeTurns(_ take: (Element) -> Bool) {
+    var waiting: [Element] = []
+    var served: [Element] = []
+    for one in self {
+      if take(one) { served.append(one) } else { waiting.append(one) }
+    }
+    self = waiting + served
+  }
+}

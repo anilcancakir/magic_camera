@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic_camera/src/tracking/point_link.dart';
 import 'package:magic_camera/src/tracking/region_layout.dart';
@@ -71,6 +73,54 @@ void main() {
       meets(plateOf(layout.plates[0]), plateOf(layout.plates[1])),
       isFalse,
     );
+  });
+
+  /// Things in [rows] and [columns], close to each other.
+  List<TrackBox> shelf(int rows, int columns) => <TrackBox>[
+    for (int row = 0; row < rows; row++)
+      for (int column = 0; column < columns; column++)
+        TrackBox(
+          (column + 0.02) / columns,
+          (row + 0.02) / rows,
+          (column + 0.98) / columns,
+          (row + 0.98) / rows,
+        ),
+  ];
+
+  test('no plate covers a marked thing on a crowded shelf', () {
+    final RegionLayout layout = RegionLayout(
+      area: const TrackBox(0, 0, 1, 1),
+      frameSize: _frame,
+      boxes: shelf(6, 3),
+      edge: 1024,
+    );
+
+    expect(layout.plates, hasLength(18));
+    for (final Plate plate in layout.plates) {
+      for (final PixelRect thing in layout.outlines) {
+        expect(meets(plateOf(plate), thing), isFalse);
+      }
+    }
+  });
+
+  test('the added strip never makes a side longer than the edge', () {
+    final Random random = Random(7);
+    for (int i = 0; i < 2000; i++) {
+      final RegionLayout layout = RegionLayout(
+        area: TrackBox(
+          0,
+          0,
+          0.3 + 0.7 * random.nextDouble(),
+          0.3 + 0.7 * random.nextDouble(),
+        ),
+        frameSize: _frame,
+        boxes: shelf(1 + random.nextInt(6), 1 + random.nextInt(4)),
+        edge: 1024,
+      );
+
+      expect(layout.height, lessThanOrEqualTo(1024));
+      expect(layout.width, lessThanOrEqualTo(1024));
+    }
   });
 
   test('a thing that fills the part gets its plate above it', () {

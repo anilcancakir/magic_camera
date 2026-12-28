@@ -35,7 +35,7 @@ struct RenderOrder {
 /// The pictures of tracks, by the numbers Dart gave them, as JPEGs only. They outlive an opening.
 ///
 /// The camera's frames are upright and unmirrored on Apple already, and so is every picture here.
-/// All answers come on a queue of its own or of the text.
+/// Answers come on its own queues or that of the text.
 final class Pictures {
   static let shared = Pictures()
 
@@ -50,6 +50,9 @@ final class Pictures {
 
   /// Keeps the order of the channel.
   private let queue = DispatchQueue(label: "magic_camera.pictures", qos: .userInitiated)
+
+  /// Apart from it: the raw frame waits for `keep`, which must not wait for what is drawn.
+  private let drawing = DispatchQueue(label: "magic_camera.drawing", qos: .userInitiated)
   private var kept: [Int: Kept] = [:]
 
   /// Answers whether the frame is kept, true when none was to be.
@@ -66,16 +69,21 @@ final class Pictures {
 
   func render(_ order: RenderOrder, _ answer: @escaping (Result<Data?, Error>) -> Void) {
     queue.async {
-      answer(
-        Result {
-          try autoreleasepool {
-            guard let picture = self.kept[order.picture] else { return nil }
+      guard let picture = self.kept[order.picture] else {
+        answer(.success(nil))
+        return
+      }
 
-            return try CGImage.stored(picture.jpeg)
-              .part(order.area.within(picture.area))
-              .drawn(order.drawing, quality: order.quality)
-          }
-        })
+      self.drawing.async {
+        answer(
+          Result {
+            try autoreleasepool {
+              try CGImage.stored(picture.jpeg)
+                .part(order.area.within(picture.area))
+                .drawn(order.drawing, quality: order.quality)
+            }
+          })
+      }
     }
   }
 

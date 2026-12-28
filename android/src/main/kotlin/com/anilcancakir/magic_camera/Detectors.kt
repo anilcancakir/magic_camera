@@ -100,6 +100,9 @@ internal class Detectors(
         running = emptyList()
         before.forEach { it.close() }
         senses.use(false)
+        // Its frame is several megabytes, which nothing needs until a camera opens again.
+        Pictures.raw.rest()
+        main.postDelayed(Pictures.raw::forget, HOLD_LIMIT_MS)
     }
 
     override fun analyze(image: ImageProxy) {
@@ -230,6 +233,7 @@ internal class Detectors(
                 mapOf(
                     "fullWidth" to (if (isOnItsSide) raw.height else raw.width) / area.width,
                     "fullHeight" to (if (isOnItsSide) raw.width else raw.height) / area.height,
+                    "area" to area.toMap(),
                     "boxSharpness" to sharpness,
                     "at" to taken,
                 )

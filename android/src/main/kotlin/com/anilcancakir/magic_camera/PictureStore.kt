@@ -1,5 +1,6 @@
 package com.anilcancakir.magic_camera
 
+import java.util.concurrent.Executor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -40,11 +41,12 @@ internal fun uprightSize(
 }
 
 /**
- * The kept pictures by the number Dart gave them, on one thread only. [encode] and [cut] answer null
- * for what failed, which is then not there, as Dart finds out when it asks for it.
+ * The kept pictures by the number Dart gave them, on [queue] but for [keep]. [encode] and [cut]
+ * answer null for what failed, which is then not there, as Dart finds out when it asks for it.
  */
 internal class PictureStore(
     private val raw: RawFrame,
+    private val queue: Executor,
     private val encode: (Raw) -> KeptPicture?,
     private val cut: (KeptPicture, Cut) -> KeptPicture?,
 ) {
@@ -54,29 +56,51 @@ internal class PictureStore(
 
     /**
      * Cuts, then drops, then keeps the raw [frame] as the picture [number], and lets go of it either
-     * way. False when it was to be kept and is gone.
+     * way. Calls [onDone] once, on [queue] or at once, with false when it was to be kept and is gone.
      */
     fun keep(
         frame: Long?,
         number: Long?,
         cuts: List<Cut>,
         drop: List<Long>,
-    ): Boolean {
-        try {
-            for (one in cuts) {
-                val source = pictures[one.from] ?: continue
-                cut(source, one)?.let { pictures[one.number] = it }
-            }
-            drop.forEach(pictures::remove)
-            if (number == null) return true
+        onDone: (Boolean) -> Unit,
+    ) {
+        if (number == null) frame?.let(raw::release)
+        if (number == null && cuts.isEmpty() && drop.isEmpty()) return onDone(true)
 
-            val kept = frame?.let { raw.use(it, encode) } ?: return false
-            pictures[number] = kept
-
-            return true
-        } finally {
-            frame?.let(raw::release)
+        // Now, as its second must not run out while the queue is behind.
+        val claimed = if (number == null) null else frame?.let(raw::claim)
+        queue.execute {
+            val isKept =
+                try {
+                    change(cuts, drop)
+                    number == null || store(claimed, number)
+                } finally {
+                    if (claimed != null) raw.release()
+                }
+            onDone(isKept)
         }
+    }
+
+    private fun change(
+        cuts: List<Cut>,
+        drop: List<Long>,
+    ) {
+        for (one in cuts) {
+            val source = pictures[one.from] ?: continue
+            cut(source, one)?.let { pictures[one.number] = it }
+        }
+        drop.forEach(pictures::remove)
+    }
+
+    private fun store(
+        claimed: Raw?,
+        number: Long,
+    ): Boolean {
+        val kept = claimed?.let(encode) ?: return false
+        pictures[number] = kept
+
+        return true
     }
 
     fun clear() = pictures.clear()

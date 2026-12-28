@@ -120,13 +120,7 @@ class ChannelCameraPlatform implements CameraPlatform {
       mirrored: picture['mirrored']! as bool,
       cameraId: picture['cameraId']! as String,
       lens: CameraLens.values.byName(picture['lens']! as String),
-      analysisSize: switch (picture['analysisWidth'] as num?) {
-        null => null,
-        final num width => Size(
-          width.toDouble(),
-          _double(picture['analysisHeight']),
-        ),
-      },
+      analysisSize: _analysisSize(picture),
       abilities: CameraAbilities(
         torch: abilities['torch']! as bool,
         flash: abilities['flash']! as bool,
@@ -341,6 +335,7 @@ class ChannelCameraPlatform implements CameraPlatform {
         size: _size(report),
         quarterTurns: report['quarterTurns']! as int,
         mirrored: report['mirrored']! as bool,
+        analysisSize: _analysisSize(report),
       ),
       'result' => NativeResult(id, _reading(report)),
       'frame' => NativeFrame(
@@ -423,12 +418,25 @@ class ChannelCameraPlatform implements CameraPlatform {
       final num width => Size(width.toDouble(), _double(report['fullHeight'])),
     },
     sharpness: report['boxSharpness'] as Float32List?,
+    area: switch (report['area']) {
+      final Map<Object?, Object?> area => _rect(area),
+      _ => const Rect.fromLTWH(0, 0, 1, 1),
+    },
     took: _milliseconds(report['linked']! as num),
     links: <int, Float32List>{
       for (final Map<Object?, Object?> link in _maps(report['links']))
         link['frame']! as int: link['points']! as Float32List,
     },
   );
+
+  static Size? _analysisSize(Map<Object?, Object?> report) =>
+      switch (report['analysisWidth'] as num?) {
+        null => null,
+        final num width => Size(
+          width.toDouble(),
+          _double(report['analysisHeight']),
+        ),
+      };
 
   static Duration _milliseconds(num ms) =>
       Duration(microseconds: (ms * 1000).round());

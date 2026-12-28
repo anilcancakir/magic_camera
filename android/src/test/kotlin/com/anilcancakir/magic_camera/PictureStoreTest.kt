@@ -8,13 +8,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PictureStoreTest {
-    private val raw = RawFrame { 0 }
+    private var now = 0L
+    private val raw = RawFrame { now }
+
+    /** What waits for the queue. */
+    private val waiting = ArrayDeque<Runnable>()
     private val steps = mutableListOf<String>()
     private var isBroken = false
 
     private val store =
         PictureStore(
             raw,
+            queue = waiting::add,
             encode = {
                 steps += "encode"
                 if (isBroken) null else picture(it.area)
@@ -43,7 +48,50 @@ class PictureStoreTest {
     ): Boolean {
         hold(frame)
 
-        return store.keep(frame, number, emptyList(), emptyList())
+        return keep(frame, number, emptyList(), emptyList())
+    }
+
+    private fun keep(
+        frame: Long?,
+        number: Long?,
+        cuts: List<Cut>,
+        drop: List<Long>,
+    ): Boolean {
+        var answer: Boolean? = null
+        store.keep(frame, number, cuts, drop) { answer = it }
+        while (waiting.isNotEmpty()) waiting.removeFirst().run()
+
+        return answer!!
+    }
+
+    @Test
+    fun `a frame that is asked for in time is kept, however long the queue is`() {
+        hold(1)
+        var answer: Boolean? = null
+        store.keep(1, 10, emptyList(), emptyList()) { answer = it }
+
+        now = 5_000
+        assertFalse(raw.take())
+        waiting.removeFirst().run()
+
+        assertEquals(true, answer)
+        assertNotNull(store[10])
+        assertTrue(raw.take())
+    }
+
+    @Test
+    fun `a frame that is not wanted does not wait for the queue`() {
+        hold(1)
+        store.keep(1, null, listOf(cut(10, 12)), emptyList()) {}
+        assertEquals(1, waiting.size)
+        hold(2)
+
+        var answer: Boolean? = null
+        store.keep(2, null, emptyList(), emptyList()) { answer = it }
+
+        assertEquals(true, answer)
+        assertEquals(1, waiting.size)
+        assertTrue(raw.take())
     }
 
     @Test
@@ -52,7 +100,7 @@ class PictureStoreTest {
         hold(2)
         steps.clear()
 
-        assertTrue(store.keep(2, 11, listOf(cut(10, 12)), listOf(10)))
+        assertTrue(keep(2, 11, listOf(cut(10, 12)), listOf(10)))
 
         assertEquals(listOf("cut 10 as 12", "encode"), steps)
         assertNull(store[10])
@@ -65,7 +113,7 @@ class PictureStoreTest {
     fun `a frame that is not wanted is let go of`() {
         hold(1)
 
-        assertTrue(store.keep(1, null, emptyList(), emptyList()))
+        assertTrue(keep(1, null, emptyList(), emptyList()))
 
         assertTrue(steps.isEmpty())
         assertTrue(raw.take())
@@ -75,7 +123,7 @@ class PictureStoreTest {
     fun `a call without a frame leaves the held one alone`() {
         hold(1)
 
-        assertTrue(store.keep(null, null, emptyList(), listOf(9)))
+        assertTrue(keep(null, null, emptyList(), listOf(9)))
 
         assertFalse(raw.take())
     }
@@ -85,7 +133,7 @@ class PictureStoreTest {
         keep(frame = 1, number = 10)
         hold(3)
 
-        assertFalse(store.keep(2, 11, listOf(cut(10, 12)), listOf(10)))
+        assertFalse(keep(2, 11, listOf(cut(10, 12)), listOf(10)))
 
         assertNull(store[10])
         assertNull(store[11])
@@ -99,7 +147,7 @@ class PictureStoreTest {
         hold(2)
         isBroken = true
 
-        assertFalse(store.keep(2, 11, listOf(cut(10, 12)), listOf(10)))
+        assertFalse(keep(2, 11, listOf(cut(10, 12)), listOf(10)))
 
         assertNull(store[10])
         assertNull(store[11])
@@ -109,7 +157,7 @@ class PictureStoreTest {
 
     @Test
     fun `a cut of a picture that is not there makes none`() {
-        assertTrue(store.keep(null, null, listOf(cut(10, 12)), emptyList()))
+        assertTrue(keep(null, null, listOf(cut(10, 12)), emptyList()))
 
         assertNull(store[12])
     }

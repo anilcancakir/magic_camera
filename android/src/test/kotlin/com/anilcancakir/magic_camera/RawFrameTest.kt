@@ -22,8 +22,11 @@ class RawFrameTest {
         now = 999
         assertFalse(frame.take())
 
-        assertSame(raw, frame.use(7) { it })
-        assertNull(frame.use(7) { it })
+        assertSame(raw, frame.claim(7))
+        assertNull(frame.claim(7))
+        assertFalse(frame.take())
+        frame.release()
+        assertNull(frame.claim(7))
         assertTrue(frame.take())
     }
 
@@ -34,7 +37,7 @@ class RawFrameTest {
         now = 1_000
 
         assertTrue(frame.take())
-        assertNull(frame.use(7) { it })
+        assertNull(frame.claim(7))
         // An analysis may take long, and its frame does not become free meanwhile.
         now = 60_000
         assertFalse(frame.take())
@@ -46,7 +49,7 @@ class RawFrameTest {
         frame.hold(7, raw)
         now = 5_000
 
-        assertSame(raw, frame.use(7) { it })
+        assertSame(raw, frame.claim(7))
     }
 
     @Test
@@ -55,7 +58,7 @@ class RawFrameTest {
         frame.hold(7, raw)
 
         frame.release(6)
-        assertNull(frame.use(6) { it })
+        assertNull(frame.claim(6))
         assertFalse(frame.take())
 
         frame.release(7)
@@ -65,23 +68,51 @@ class RawFrameTest {
     }
 
     @Test
-    fun `a frame that is read is not replaced, whatever happens meanwhile`() {
+    fun `a frame that is claimed is not replaced, whatever happens meanwhile`() {
+        val bytes = frame.bytes(6)
+        frame.take()
+        frame.hold(7, raw)
+        frame.claim(7)
+
+        now = 5_000
+        frame.clear()
+        frame.rest()
+        frame.forget()
+        frame.release(7)
+
+        assertFalse(frame.take())
+        assertSame(bytes, frame.bytes(6))
+        frame.release()
+        assertTrue(frame.take())
+    }
+
+    @Test
+    fun `the memory goes once no camera is open and nobody waits for the frame`() {
+        val bytes = frame.bytes(6)
         frame.take()
         frame.hold(7, raw)
 
-        val failure =
-            runCatching {
-                frame.use(7) {
-                    now = 5_000
-                    frame.clear()
-                    frame.release(7)
-                    assertFalse(frame.take())
-                    error("broken")
-                }
-            }
+        frame.rest()
+        now = 999
+        frame.forget()
+        assertSame(bytes, frame.bytes(6))
 
-        assertEquals("broken", failure.exceptionOrNull()?.message)
-        assertTrue(frame.take())
+        now = 1_000
+        frame.forget()
+        assertNull(frame.claim(7))
+        assertNotSame(bytes, frame.bytes(6))
+    }
+
+    @Test
+    fun `the memory stays when a camera opens again`() {
+        frame.rest()
+        frame.take()
+        val bytes = frame.bytes(6)
+        frame.release()
+
+        assertSame(bytes, frame.bytes(6))
+        frame.rest()
+        assertNotSame(bytes, frame.bytes(6))
     }
 
     @Test
@@ -92,7 +123,7 @@ class RawFrameTest {
 
         frame.hold(7, raw)
         frame.clear()
-        assertNull(frame.use(7) { it })
+        assertNull(frame.claim(7))
         assertTrue(frame.take())
     }
 

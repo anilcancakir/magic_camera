@@ -297,15 +297,16 @@ final class RunningDetector {
     gate.every = next.every
   }
 
-  /// Takes the frame, or drops it. `time` is in seconds.
-  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) {
+  /// Takes the frame, or drops it, and answers which. `time` is in seconds.
+  @discardableResult
+  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) -> Bool {
     // One that follows waits until Dart has answered for the frame before. That comes first, so
     // that a frame it cannot take does not count for its interval.
     let follows = made.follow != nil
-    guard !follows || RawFrame.shared.claim() else { return }
+    guard !follows || RawFrame.shared.claim() else { return false }
     guard gate.enter(at: time) else {
       if follows { RawFrame.shared.release() }
-      return
+      return false
     }
 
     let offered = OfferedFrame(buffer)
@@ -313,6 +314,7 @@ final class RunningDetector {
       defer { self.gate.leave() }
       autoreleasepool { self.analyse(offered, at: time) }
     }
+    return true
   }
 
   private func analyse(_ offered: OfferedFrame, at time: TimeInterval) {

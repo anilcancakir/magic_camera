@@ -96,8 +96,6 @@ class Region {
 /// A view of a track: a picture, and how good the thing looks in it.
 typedef _View = ({int picture, double score});
 
-const int _mostViews = 3;
-
 /// A view replaces another only when it is this much better: encoding a frame
 /// costs, and frames of one second look alike.
 const double _better = 1.2;
@@ -126,6 +124,9 @@ const double _wideShare = 0.5;
 class ViewBook {
   ViewBook({this.mostFrames = 12});
 
+  /// The most views that are held of one thing.
+  static const int mostViews = 3;
+
   /// The most whole frames that are held at once.
   final int mostFrames;
 
@@ -147,10 +148,12 @@ class ViewBook {
   ];
 
   /// Takes in one frame with the things in it, and says what to do with it.
+  /// [area] is the part of the upright picture that the frame covers.
   ViewOrders see({
     required Map<int, Sighting> seen,
     required FrameSize frameSize,
     required Duration at,
+    TrackBox area = const TrackBox(0, 0, 1, 1),
   }) {
     final Map<int, Sighting> wanted = <int, Sighting>{
       for (final MapEntry<int, Sighting> one in seen.entries)
@@ -159,7 +162,7 @@ class ViewBook {
     // 1. Which things this frame shows better than what is held of them.
     final Map<int, (int, double)> taken = <int, (int, double)>{};
     for (final MapEntry<int, Sighting> one in wanted.entries) {
-      final double score = _score(one.value, frameSize);
+      final double score = _score(one.value, frameSize, area);
       final int? place = _placeFor(one.key, score, at);
       if (place != null) taken[one.key] = (place, score);
     }
@@ -168,7 +171,7 @@ class ViewBook {
     // 2. It takes their places.
     final KeptPicture picture = KeptPicture._(
       ++_lastPicture,
-      area: const TrackBox(0, 0, 1, 1),
+      area: area,
       frameSize: frameSize,
       isFrame: true,
       at: at,
@@ -219,7 +222,8 @@ class ViewBook {
 
       final Sighting? own = picture.on[kept];
       if (own == null ||
-          _score(other, picture.frameSize) > _score(own, picture.frameSize)) {
+          _score(other, picture.frameSize, picture.area) >
+              _score(own, picture.frameSize, picture.area)) {
         picture.on[kept] = other;
       }
     }
@@ -236,7 +240,7 @@ class ViewBook {
       for (final MapEntry<int, double> one in best.entries)
         (picture: one.key, score: one.value),
     ]..sort((a, b) => b.score.compareTo(a.score));
-    _views[kept] = views.take(_mostViews).toList();
+    _views[kept] = views.take(mostViews).toList();
 
     return _dropUnused();
   }
@@ -298,13 +302,13 @@ class ViewBook {
   // ---------------------------------------------------------------------------
 
   /// Large, sharp and whole.
-  static double _score(Sighting seen, FrameSize frame) {
+  static double _score(Sighting seen, FrameSize frame, TrackBox area) {
     final TrackBox box = seen.box;
     final bool isCut =
-        box.left <= _edge ||
-        box.top <= _edge ||
-        box.right >= 1 - _edge ||
-        box.bottom >= 1 - _edge;
+        box.left <= area.left + _edge ||
+        box.top <= area.top + _edge ||
+        box.right >= area.right - _edge ||
+        box.bottom >= area.bottom - _edge;
 
     return sqrt(box.area * frame.width * frame.height) *
         (0.05 + seen.sharpness) *
@@ -312,7 +316,7 @@ class ViewBook {
   }
 
   static double _quality(KeptPicture picture, int id) =>
-      _score(picture.on[id]!, picture.frameSize);
+      _score(picture.on[id]!, picture.frameSize, picture.area);
 
   /// The place in the views of [id] that a view of [score] takes, null for
   /// none.
@@ -324,7 +328,7 @@ class ViewBook {
     if (near >= 0) {
       return score > views[near].score * _better ? near : null;
     }
-    if (views.length < _mostViews) return views.length;
+    if (views.length < mostViews) return views.length;
 
     return score > views.last.score * _better ? views.length - 1 : null;
   }

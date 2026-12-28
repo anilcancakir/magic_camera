@@ -427,9 +427,35 @@ let empty = try answered {
   Pictures.shared.readText(picture: 3, area: .whole, words: [], languages: [], $0)
 }
 check(empty?.isEmpty == true, "a picture without text has no lines", "\(String(describing: empty))")
+
+// Drawn large, so that the last one is far from done when the answer to `keep` comes.
+let large = RenderOrder(
+  picture: 3, area: .whole, drawing: Drawing(width: 2000, height: 2000), quality: 90)
+let drawnLock = NSLock()
+var drawn = 0
+let allDrawn = DispatchGroup()
+for _ in 0..<10 {
+  allDrawn.enter()
+  Pictures.shared.render(large) { _ in
+    drawnLock.lock()
+    drawn += 1
+    drawnLock.unlock()
+    allDrawn.leave()
+  }
+}
+_ = try keep(
+  nil, as: nil, cuts: [.init(from: 3, number: 4, area: rightPart, maxSide: 100)], drop: [3])
+drawnLock.lock()
+let drawnBefore = drawn
+drawnLock.unlock()
+check(drawnBefore < 10, "a frame is answered for without waiting for pictures that are drawn")
+allDrawn.wait()
+let dropped = try render(3, .whole)
+check(dropped == nil, "and what it dropped is gone after that")
+let beforeReset = try render(4, rightPart)
 Pictures.shared.clear()
-let cleared = try render(3, .whole)
-check(cleared == nil, "a reset drops the pictures")
+let cleared = try render(4, rightPart)
+check(beforeReset != nil && cleared == nil, "a reset drops the pictures")
 try FileManager.default.removeItem(at: cache.appendingPathExtension("objects"))
 
 // MARK: - Stills

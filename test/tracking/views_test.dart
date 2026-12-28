@@ -24,6 +24,40 @@ void main() {
   ];
 
   group('which frames are kept', () {
+    test('a thing at the edge of what the frame covers is cut by it', () {
+      const TrackBox area = TrackBox(0.125, 0, 0.875, 1);
+      book.see(
+        seen: <int, Sighting>{
+          1: const Sighting(TrackBox(0.125, 0.3, 0.425, 0.6), 0.5),
+        },
+        frameSize: _frame,
+        area: area,
+        at: Duration.zero,
+      );
+      // Half as large, but whole: better than the one the edge cuts.
+      see(0, <int, Sighting>{1: const Sighting(_large, 0.5)});
+
+      expect(widths(1), <double>[_large.width]);
+      final KeptPicture first = book.viewsOf(1).single.$1;
+      expect(first.area, const TrackBox(0, 0, 1, 1));
+    });
+
+    test('a region stays within what the frame covers', () {
+      const TrackBox area = TrackBox(0.125, 0, 0.875, 1);
+      book.see(
+        seen: <int, Sighting>{
+          1: const Sighting(TrackBox(0.13, 0.3, 0.33, 0.6), 0.5),
+        },
+        frameSize: _frame,
+        area: area,
+        at: Duration.zero,
+      );
+
+      final Region region = book.plan(<int>[1], margin: 0.25).single;
+
+      expect(region.area.left, 0.125);
+    });
+
     test('the first sight of a track', () {
       final ViewOrders orders = see(0, <int, Sighting>{
         1: const Sighting(_small, 0.5),

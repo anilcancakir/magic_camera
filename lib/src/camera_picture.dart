@@ -110,6 +110,7 @@ class CameraPicture {
     int? quarterTurns,
     bool? mirrored,
     CameraAbilities? abilities,
+    Size? analysisSize,
   }) => CameraPicture(
     size: size ?? this.size,
     cameraId: cameraId,
@@ -118,6 +119,6 @@ class CameraPicture {
     quarterTurns: quarterTurns ?? this.quarterTurns,
     mirrored: mirrored ?? this.mirrored,
     abilities: abilities ?? this.abilities,
-    analysisSize: analysisSize,
+    analysisSize: analysisSize ?? this.analysisSize,
   );
 }

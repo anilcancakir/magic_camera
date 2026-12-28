@@ -51,11 +51,13 @@ class TrackViews {
     required int frame,
     required Map<int, Sighting> seen,
     required FrameSize frameSize,
+    required TrackBox area,
     required Duration at,
   }) {
     final ViewOrders orders = _book.see(
       seen: seen,
       frameSize: frameSize,
+      area: area,
       at: at,
     );
     final int? keep = orders.keep;
@@ -119,7 +121,12 @@ class TrackViews {
       quality,
       idOf(id),
     );
-    if (bytes == null) return null;
+    // The native half does not have it, so the next view is the best one.
+    if (bytes == null) {
+      _lose(picture.id);
+
+      return cutOut(id, edge: edge, quality: quality);
+    }
 
     return CameraCutOut(
       bytes: bytes,
@@ -167,23 +174,35 @@ class TrackViews {
         ),
     ];
     final List<Uint8List?> pictures = await Future.wait(drawn);
+    if (pictures.contains(null)) {
+      for (final (int i, (Region region, _, _)) in planned.indexed) {
+        if (pictures[i] == null) _lose(region.picture.id);
+      }
+
+      return regions(
+        ids,
+        edge: edge,
+        margin: margin,
+        quality: quality,
+        outlines: outlines,
+      );
+    }
 
     return <CameraRegion>[
       for (final (int i, (Region region, RegionLayout layout, int first))
           in planned.indexed)
-        if (pictures[i] case final Uint8List bytes)
-          CameraRegion(
-            bytes: bytes,
-            size: Size(layout.width.toDouble(), layout.height.toDouble()),
-            marks: <CameraMark>[
-              for (final (int at, int id) in region.ids.indexed)
-                CameraMark(
-                  number: first + at,
-                  id: id,
-                  bounds: _rect(layout.marks[at]),
-                ),
-            ],
-          ),
+        CameraRegion(
+          bytes: pictures[i]!,
+          size: Size(layout.width.toDouble(), layout.height.toDouble()),
+          marks: <CameraMark>[
+            for (final (int at, int id) in region.ids.indexed)
+              CameraMark(
+                number: first + at,
+                id: id,
+                bounds: _rect(layout.marks[at]),
+              ),
+          ],
+        ),
     ];
   }
 
@@ -223,10 +242,19 @@ class TrackViews {
     List<String> languages,
   ) async {
     final List<CameraTextLine> lines = <CameraTextLine>[];
-    for (final (KeptPicture picture, Sighting seen) in _book.viewsOf(
-      idOf(id),
-    )) {
-      final List<CameraTextLine>? read = await _platform().readText(
+    final Set<int> read = <int>{};
+    // The views are listed again after each one: newer frames replace them
+    // while this waits.
+    while (true) {
+      final (KeptPicture, Sighting)? next = _book
+          .viewsOf(idOf(id))
+          .where((view) => !read.contains(view.$1.id))
+          .firstOrNull;
+      if (next == null || read.length == ViewBook.mostViews) break;
+
+      final (KeptPicture picture, Sighting seen) = next;
+      read.add(picture.id);
+      final List<CameraTextLine>? found = await _platform().readText(
         TextRequest(
           picture: picture.id,
           area: _rect(seen.box.grown(_cutOutMargin).within(picture.area)),
@@ -235,7 +263,14 @@ class TrackViews {
           track: id,
         ),
       );
-      lines.addAll(read ?? const <CameraTextLine>[]);
+      if (found == null) {
+        _lose(picture.id);
+        // One that was not there counts as none read.
+        read.remove(picture.id);
+        continue;
+      }
+
+      lines.addAll(found);
     }
 
     return mergedLines(lines);
@@ -261,6 +296,12 @@ class TrackViews {
       track: track,
     ),
   );
+
+  /// Forgets a picture that the native half does not have.
+  void _lose(int picture) {
+    _book.lose(picture);
+    _memories.remove(picture);
+  }
 
   void _drop(List<int> pictures) {
     final Map<int, List<int>> byMemory = <int, List<int>>{};
@@ -317,8 +358,7 @@ class TrackViews {
 
     // The frame was gone before this reached the native half.
     if (request.keep case final int picture when !isKept) {
-      _book.lose(picture);
-      _memories.remove(picture);
+      _lose(picture);
     }
   }
 

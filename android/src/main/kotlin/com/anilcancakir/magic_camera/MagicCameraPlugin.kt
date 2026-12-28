@@ -369,10 +369,7 @@ class MagicCameraPlugin :
                     maxSide = (it["maxSide"] as Number).toInt(),
                 )
             }
-        Pictures.queue.execute {
-            val isKept = Pictures.store.keep(frame, number, cuts, drop)
-            main.execute { result.success(isKept) }
-        }
+        Pictures.store.keep(frame, number, cuts, drop) { isKept -> main.execute { result.success(isKept) } }
     }
 
     private fun render(
@@ -392,14 +389,27 @@ class MagicCameraPlugin :
                 plates = call.argument("plates")!!,
             )
         Pictures.queue.execute {
-            try {
-                val jpeg = Pictures.render(request)
-                main.execute { result.success(jpeg) }
-            } catch (error: IOException) {
-                main.execute { result.error("failed", "The picture could not be drawn: ${error.message}", null) }
-            } catch (error: OutOfMemoryError) {
-                main.execute { result.error("failed", "The picture could not be drawn: ${error.message}", null) }
+            val picture = Pictures.store[request.picture]
+            if (picture == null) {
+                main.execute { result.success(null) }
+            } else {
+                Pictures.drawings.execute { render(picture, request, result) }
             }
+        }
+    }
+
+    private fun render(
+        picture: KeptPicture,
+        request: RenderRequest,
+        result: MethodChannel.Result,
+    ) {
+        try {
+            val jpeg = Pictures.render(picture, request)
+            main.execute { result.success(jpeg) }
+        } catch (error: IOException) {
+            main.execute { result.error("failed", "The picture could not be drawn: ${error.message}", null) }
+        } catch (error: OutOfMemoryError) {
+            main.execute { result.error("failed", "The picture could not be drawn: ${error.message}", null) }
         }
     }
 
@@ -544,12 +554,8 @@ private fun Map<*, *>.toBox(): Box {
 private fun TextLine.toMap(): Map<String, Any?> =
     mapOf(
         "text" to text,
-        "left" to bounds.left,
-        "top" to bounds.top,
-        "width" to bounds.width,
-        "height" to bounds.height,
         "confidence" to confidence,
-    )
+    ) + bounds.toMap()
 
 /**
  * Runs one task after the other, on a thread of [priority]. It ends by itself, so nothing has to

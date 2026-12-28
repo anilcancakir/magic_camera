@@ -1,7 +1,7 @@
 package com.anilcancakir.magic_camera
 
 /** How long a frame waits for Dart to say what to do with it. */
-private const val HOLD_LIMIT_MS = 1_000L
+internal const val HOLD_LIMIT_MS = 1_000L
 
 /** A frame in full size. */
 internal class Raw(
@@ -16,8 +16,8 @@ internal class Raw(
  * The one frame in full size that is held at a time, from its copy until Dart said whether to keep
  * it. Whoever finds it in use drops the frame it came with, so the camera never waits.
  *
- * It goes from free to taken (a detector analyses it), to held (Dart decides), to read (it is being
- * encoded) and back to free. On any thread.
+ * It goes from free to taken (a detector analyses it), to held (Dart decides), to read (it is
+ * claimed to be encoded) and back to free. On any thread.
  */
 internal class RawFrame(
     private val now: () -> Long,
@@ -39,14 +39,17 @@ internal class RawFrame(
 
     private var bytes = ByteArray(0)
 
+    /** Whether its memory goes as soon as it is free. */
+    private var isResting = false
+
     /** Whether the caller has it now, until it calls [hold] or [release]. */
     @Synchronized
     fun take(): Boolean {
-        val isForgotten = state == State.HELD && now() - heldAt >= HOLD_LIMIT_MS
         if (state != State.FREE && !isForgotten) return false
 
         state = State.TAKEN
         raw = null
+        isResting = false
 
         return true
     }
@@ -70,7 +73,7 @@ internal class RawFrame(
         state = State.HELD
     }
 
-    /** Gives back what was taken. */
+    /** Gives back what was taken or claimed. */
     @Synchronized
     fun release() = free()
 
@@ -80,22 +83,14 @@ internal class RawFrame(
         if (state == State.HELD && this.number == number) free()
     }
 
-    /** What [read] makes of the frame [number], which is free afterwards. Null when it is gone. */
-    fun <T> use(
-        number: Long,
-        read: (Raw) -> T,
-    ): T? {
-        val mine =
-            synchronized(this) {
-                if (state != State.HELD || this.number != number) return null
-                state = State.READ
-                raw!!
-            }
-        try {
-            return read(mine)
-        } finally {
-            release()
-        }
+    /** The frame [number], which stays as it is until [release]. Null when it is gone. */
+    @Synchronized
+    fun claim(number: Long): Raw? {
+        if (state != State.HELD || this.number != number) return null
+
+        state = State.READ
+
+        return raw
     }
 
     /** Forgets a held frame and its memory. One in use is given back by who uses it. */
@@ -107,8 +102,27 @@ internal class RawFrame(
         bytes = ByteArray(0)
     }
 
+    /**
+     * Gives the memory back once it is free, as no camera is open. The next [take] ends that. Dart
+     * may still answer for a held frame, so [forget] has to follow after [HOLD_LIMIT_MS].
+     */
+    @Synchronized
+    fun rest() {
+        isResting = true
+        if (state == State.FREE) free()
+    }
+
+    /** Lets go of a frame that Dart had its time for. */
+    @Synchronized
+    fun forget() {
+        if (isForgotten) free()
+    }
+
+    private val isForgotten: Boolean get() = state == State.HELD && now() - heldAt >= HOLD_LIMIT_MS
+
     private fun free() {
         state = State.FREE
         raw = null
+        if (isResting) bytes = ByteArray(0)
     }
 }

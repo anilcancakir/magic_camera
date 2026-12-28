@@ -51,9 +51,11 @@ class RegionLayout {
       firstNumber,
       isMarked,
     );
-    // A strip added for plates counts towards the longest side too.
-    if (layout.height > edge) {
-      scale *= (edge - layout.pad) / layout.partHeight;
+    // A strip added for plates counts towards the longest side too. A narrower
+    // part can need another row of it, so this is done until it fits, in steps
+    // that never make the part small for the sake of a few plates.
+    for (int i = 0; i < 8 && layout.height > edge; i++) {
+      scale *= max(0.9, (edge - layout.pad) / layout.partHeight);
       layout = RegionLayout._at(
         area,
         boxes,
@@ -204,8 +206,8 @@ class RegionLayout {
       a.top < b.bottom &&
       b.top < a.bottom;
 
-  /// A place for a plate beside [thing], outside its outline of [ring] pixels:
-  /// first one that covers no thing, then one that covers not its own.
+  /// A place for a plate beside [thing], outside its outline of [ring] pixels,
+  /// that covers no thing and no other plate.
   static PixelRect? _beside(
     PixelRect thing,
     (int, int) plate,
@@ -232,15 +234,14 @@ class RegionLayout {
       ])
         _spot(max(0, min(x, size.$1 - w)), y, plate),
     ];
-    bool isFree(PixelRect spot, Iterable<PixelRect> avoid) =>
+    bool isFree(PixelRect spot) =>
         spot.left >= 0 &&
         spot.top >= 0 &&
         spot.right <= size.$1 &&
         spot.bottom <= size.$2 &&
-        !avoid.any((PixelRect other) => _meets(spot, other)) &&
+        !things.any((PixelRect other) => _meets(spot, other)) &&
         !placed.any((PixelRect other) => _meets(spot, other));
 
-    return spots.where((spot) => isFree(spot, things)).firstOrNull ??
-        spots.where((spot) => isFree(spot, <PixelRect>[thing])).firstOrNull;
+    return spots.where(isFree).firstOrNull;
   }
 }

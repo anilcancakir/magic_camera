@@ -21,11 +21,15 @@ class NativePicture extends NativeEvent {
     required this.size,
     required this.quarterTurns,
     required this.mirrored,
+    this.analysisSize,
   });
 
   final Size size;
   final int quarterTurns;
   final bool mirrored;
+
+  /// As `CameraPicture.analysisSize`.
+  final Size? analysisSize;
 }
 
 /// One analysed frame. Reported for empty ones too: the rules for "it left"
@@ -92,6 +96,7 @@ class NativeLink {
     this.dropped,
     Size? fullSize,
     this.sharpness,
+    this.area = const Rect.fromLTWH(0, 0, 1, 1),
   }) : fullSize = fullSize ?? size;
 
   /// The key frame that is not kept any more from this one on, null for none.
@@ -111,6 +116,9 @@ class NativeLink {
 
   /// The upright picture in pixels at the scale of the frame that is held.
   final Size fullSize;
+
+  /// The part of the upright picture that the held frame covers.
+  final Rect area;
 
   /// Of each object's box alone, as `CameraSignals.sharpness`, in the order of
   /// the objects.

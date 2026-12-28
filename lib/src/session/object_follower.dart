@@ -11,6 +11,17 @@ import '../tracking/tracker.dart';
 import '../tracking/views.dart';
 import 'camera_event.dart';
 
+/// One frame as the pictures of tracks are made of it: its number, the whole
+/// picture in pixels at its scale, the part of that picture it covers, when it
+/// was taken and the things in it.
+typedef ShownFrame = ({
+  int frame,
+  FrameSize size,
+  TrackBox area,
+  Duration at,
+  Map<int, Sighting> things,
+});
+
 /// What an `ObjectDetector` that follows knows over time: its tracks and the
 /// surfaces marked in its frames.
 class ObjectFollower {
@@ -45,15 +56,14 @@ class ObjectFollower {
 
   /// The frame heard last as its pictures are made of, with the confirmed
   /// things it showed by id; answered once, null until the next frame.
-  ({int frame, FrameSize size, Duration at, Map<int, Sighting> things})?
-  takeShown() {
+  ShownFrame? takeShown() {
     final shown = _shown;
     _shown = null;
 
     return shown;
   }
 
-  ({int frame, FrameSize size, Duration at, Map<int, Sighting> things})? _shown;
+  ShownFrame? _shown;
 
   /// Takes in one frame that was linked to earlier ones, and answers what
   /// happened to tracks and surfaces.
@@ -96,6 +106,12 @@ class ObjectFollower {
     _shown = (
       frame: frame.frame,
       size: (width: link.fullSize.width, height: link.fullSize.height),
+      area: TrackBox(
+        link.area.left,
+        link.area.top,
+        link.area.right,
+        link.area.bottom,
+      ),
       at: frame.at,
       things: <int, Sighting>{
         for (final Track track in _tracker.tracks)
@@ -149,6 +165,7 @@ class ObjectFollower {
     _shown = (
       frame: ++_lastScripted,
       size: (width: 1080, height: 1920),
+      area: const TrackBox(0, 0, 1, 1),
       at: at,
       things: <int, Sighting>{
         for (final CameraTrack track in scripted.tracks)

@@ -213,13 +213,21 @@ private fun Reading.Objects.objectsMap(
     )
 }
 
+internal fun Box.toMap(): Map<String, Any?> =
+    mapOf(
+        "left" to left,
+        "top" to top,
+        "width" to width,
+        "height" to height,
+    )
+
 private fun Code.toMap(placed: (Box) -> Box): Map<String, Any?> {
     val box = placed(bounds).clamped()
 
     return mapOf(
         "value" to value,
         "format" to format,
-        "bounds" to mapOf("left" to box.left, "top" to box.top, "width" to box.width, "height" to box.height),
+        "bounds" to box.toMap(),
         "corners" to
             corners.flatMap { corner ->
                 val spot = placed(Box(corner.x, corner.y, corner.x, corner.y)).clamped()

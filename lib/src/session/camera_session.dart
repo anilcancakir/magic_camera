@@ -19,6 +19,7 @@ import 'camera_hub.dart';
 import 'camera_phase.dart';
 import 'camera_state.dart';
 import 'detector_runner.dart';
+import 'heat_rule.dart';
 
 typedef _SessionView = ({RenderBox box, BoxFit fit, bool mirrored});
 
@@ -44,6 +45,11 @@ class CameraSession {
   ///   recordings have sound unless they say otherwise.
   /// - [followLifecycle] closes the camera while the app is not on screen, and
   ///   opens it again after an interruption that is over.
+  /// - [slowWhenHot] runs every `ObjectDetector` less often on a warm device:
+  ///   at most twice a second at [CameraHeat.serious] and once at
+  ///   [CameraHeat.critical], until it was cooler for 30 seconds. Where the
+  ///   device tells no heat, half as often once the model takes twice as long
+  ///   as it did at first.
   CameraSession({
     List<CameraDetector> detect = const <CameraDetector>[],
     this._lens = CameraLens.back,
@@ -54,15 +60,17 @@ class CameraSession {
     this._autoCapture,
     this.cropWindow,
     this.followLifecycle = true,
+    this.slowWhenHot = true,
   }) {
     _useDetectors(detect);
-    _state = ValueNotifier<CameraState>(_snapshot());
+    _state = _StateNotifier(_snapshot());
   }
 
   final CameraResolution resolution;
   final bool video;
   final bool audio;
   final bool followLifecycle;
+  final bool slowWhenHot;
 
   /// What [CameraCrop.window] keeps.
   CameraWindow? cropWindow;
@@ -70,7 +78,11 @@ class CameraSession {
   CameraLens _lens;
   String? _cameraId;
 
-  late final ValueNotifier<CameraState> _state;
+  late final _StateNotifier _state;
+  late final HeatRule _heatRule = HeatRule(() {
+    unawaited(_changeDetectors());
+  });
+  CameraHeat _heat = CameraHeat.normal;
   final StreamController<CameraEvent> _events =
       StreamController<CameraEvent>.broadcast();
 
@@ -108,7 +120,9 @@ class CameraSession {
   /// it again once that is gone: a page over a screen may share its session.
   final List<_SessionView> _views = <_SessionView>[];
 
-  /// How the session stands, now and with every change.
+  /// How the session stands, now and with every change. A frame of an
+  /// `ObjectDetector` or a `SignalDetector` changes the value without telling
+  /// the listeners: its event says so.
   ValueListenable<CameraState> get state => _state;
 
   /// Everything that happens, repeats included. It ends with [dispose].
@@ -418,6 +432,8 @@ class CameraSession {
     _picture = null;
     _controls = const CameraControls();
     _isCapturing = false;
+    _heat = CameraHeat.normal;
+    _heatRule.reset();
     for (final DetectorRunner runner in _runners) {
       runner.clear();
     }
@@ -494,7 +510,11 @@ class CameraSession {
   }
 
   List<DetectorRequest> get _requests => <DetectorRequest>[
-    for (final DetectorRunner runner in _runners) ?runner.request,
+    for (final DetectorRunner runner in _runners)
+      if (runner.request case final DetectorRequest request)
+        runner.detector is ObjectDetector
+            ? request.withEvery(_heatRule.intervalFor(request.every))
+            : request,
   ];
 
   Future<void> _changeDetectors() async {
@@ -539,6 +559,8 @@ class CameraSession {
         _heardInterruption(run, event.reason);
       case NativeDetectorIssue():
         _heardIssue(event);
+      case NativeHeat():
+        _heardHeat(event);
       case _ when _picture == null:
         return;
       case NativePicture():
@@ -591,6 +613,16 @@ class CameraSession {
       isInWindow: _isInWindow,
     );
 
+    // Every frame says something, and only its event tells: a listener of the
+    // state is not rebuilt for it.
+    if (runner.detector case ObjectDetector() || SignalDetector()) {
+      if (slowWhenHot && runner.detector is ObjectDetector) {
+        _heatRule.ran(runner.status.took!);
+      }
+      _state.keep(_snapshot());
+      return events.forEach(_emit);
+    }
+
     // Most frames show nothing and change nothing.
     if (!wasPresent && events.isEmpty) return;
 
@@ -609,11 +641,25 @@ class CameraSession {
     return null;
   }
 
-  bool _isInWindow(CodeDetector detector, CameraCode code) {
-    final CameraWindow? window = detector.readWindow;
+  bool _isInWindow(CameraWindow? window, Rect bounds) {
     if (window == null) return true;
 
-    return _inPicture(window)?.contains(code.bounds.center) ?? false;
+    return _inPicture(window)?.contains(bounds.center) ?? false;
+  }
+
+  void _heardHeat(NativeHeat event) {
+    // Android's status moves late; a headroom of 1 is its severe limit.
+    final CameraHeat heat =
+        (event.headroom ?? 0) >= 1 &&
+            event.heat.index < CameraHeat.serious.index
+        ? CameraHeat.serious
+        : event.heat;
+    if (slowWhenHot) _heatRule.hear(heat);
+    if (heat == _heat) return;
+
+    _heat = heat;
+    _refresh();
+    _emit(HeatChanged(heat));
   }
 
   // ---------------------------------------------------------------------------
@@ -1058,10 +1104,29 @@ class CameraSession {
               maxDuration: recording.maxDuration,
             ),
       isCapturing: _isCapturing,
+      heat: _heat,
       detectors: <CameraDetector, DetectorStatus>{
         for (final DetectorRunner runner in _runners)
           runner.detector: runner.status,
       },
     );
   }
+}
+
+/// A `ValueNotifier` that can change its value without telling anyone.
+class _StateNotifier extends ChangeNotifier
+    implements ValueListenable<CameraState> {
+  _StateNotifier(this._value);
+
+  CameraState _value;
+
+  @override
+  CameraState get value => _value;
+
+  set value(CameraState next) {
+    _value = next;
+    notifyListeners();
+  }
+
+  void keep(CameraState next) => _value = next;
 }

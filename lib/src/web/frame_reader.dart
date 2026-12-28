@@ -12,7 +12,7 @@ abstract interface class FrameReader {
   static FrameReader? of(DetectorRequest request) => switch (request.kind) {
     DetectorKind.codes => CodeReader(request),
     DetectorKind.labels || DetectorKind.model => VisionReader(request),
-    DetectorKind.frames => null,
+    DetectorKind.frames || DetectorKind.objects || DetectorKind.signals => null,
   };
 
   /// Throws a [ReaderFailure], and may be closed before it is done.

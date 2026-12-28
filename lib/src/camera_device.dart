@@ -44,3 +44,18 @@ class CameraDevice {
   @override
   String toString() => 'CameraDevice($id, $name, ${lens.name})';
 }
+
+/// The device the app runs on, from `Camera.host`.
+@immutable
+class CameraHost {
+  const CameraHost({required this.model, required this.system, this.battery});
+
+  /// As the maker names it, `iPhone16,2` or `Pixel 8`.
+  final String model;
+
+  /// The system and its version.
+  final String system;
+
+  /// From 0 to 1, null where there is no battery or it does not tell.
+  final double? battery;
+}

@@ -42,6 +42,10 @@ class NativeReading {
     this.detector, {
     this.codes = const <CameraCode>[],
     this.labels = const <CameraLabel>[],
+    this.objects = const <CameraObject>[],
+    this.took,
+    this.unit,
+    this.signals,
     this.issue,
   });
 
@@ -50,6 +54,15 @@ class NativeReading {
 
   final List<CameraCode> codes;
   final List<CameraLabel> labels;
+
+  /// Without names: the model knows places of its classes only.
+  final List<CameraObject> objects;
+
+  /// How long the model ran, and on what.
+  final Duration? took;
+  final ProcessingUnit? unit;
+
+  final CameraSignals? signals;
 
   /// Why the detector could not look at a stored picture. A running camera
   /// reports that with [NativeDetectorIssue] instead.
@@ -106,4 +119,15 @@ class NativeRecorded extends NativeEvent {
 
   /// False when the longest duration was reached.
   final bool isInterrupted;
+}
+
+/// How warm the device is, at the opening and with every change. Reported only
+/// where the platform knows it.
+class NativeHeat extends NativeEvent {
+  const NativeHeat(super.id, this.heat, {this.headroom});
+
+  final CameraHeat heat;
+
+  /// Android's thermal headroom: from 1 on the device slows itself down hard.
+  final double? headroom;
 }

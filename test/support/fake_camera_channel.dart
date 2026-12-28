@@ -20,6 +20,9 @@ class FakeCameraChannel {
   /// Holds the answer to a method until its completer completes.
   final Map<String, Completer<void>> gates = <String, Completer<void>>{};
 
+  /// What a method answers instead of the usual.
+  final Map<String, Object?> answers = <String, Object?>{};
+
   /// The error code a method fails with.
   final Map<String, String> errors = <String, String>{};
 
@@ -63,6 +66,8 @@ class FakeCameraChannel {
       throw PlatformException(code: error);
     }
     if (call.method == 'close') _open = null;
+
+    if (answers.containsKey(call.method)) return answers[call.method];
 
     return switch (call.method) {
       'open' => <String, Object?>{

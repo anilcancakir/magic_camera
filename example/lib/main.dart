@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:magic_camera/magic_camera.dart';
 
+import 'objects_screen.dart';
+
 const Color _paper = Color(0xFFFFFFFF);
 const Color _ink = Color(0xFF111827);
 const Color _accent = Color(0xFF4F46E5);
@@ -56,6 +58,7 @@ class DemoList extends StatelessWidget {
     ('Code scanner', SessionDemo(detect: <CameraDetector>[_codes])),
     ('Food hint', SessionDemo(detect: <CameraDetector>[_food])),
     ('Own model', SessionDemo(detect: <CameraDetector>[_model])),
+    ('Objects', ObjectsScreen()),
     (
       'Automatic capture',
       SessionDemo(detect: <CameraDetector>[_codes], isAutomatic: true),
@@ -249,7 +252,8 @@ class _SessionDemoState extends State<SessionDemo> {
         'Video: ${file.name}, ${file.size} bytes',
       RecordingInterrupted(:final file) =>
         'Recording interrupted: ${file?.name ?? 'no playable file'}',
-      FrameSampled() => '',
+      HeatChanged(:final CameraHeat heat) => 'Heat: ${heat.name}',
+      ObjectsSeen() || SignalsRead() || FrameSampled() => '',
     });
   }
 
@@ -419,6 +423,8 @@ String _name(CameraDetector detector) => switch (detector) {
   LabelDetector() => 'Food',
   ModelDetector() => 'Own model',
   FrameSampler() => 'Frames',
+  ObjectDetector() => 'Objects',
+  SignalDetector() => 'Signals',
 };
 
 /// A detector that cannot run says why; that is not the same as seeing nothing.

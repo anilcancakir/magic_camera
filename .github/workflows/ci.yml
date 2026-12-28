@@ -94,7 +94,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           flutter create --platforms="$PLATFORM" "$RUNNER_TEMP/app"
-          cp example/lib/main.dart "$RUNNER_TEMP/app/lib/main.dart"
+          cp example/lib/*.dart "$RUNNER_TEMP/app/lib/"
           cd "$RUNNER_TEMP/app"
           flutter pub add magic_camera --path "$GITHUB_WORKSPACE"
 
@@ -115,7 +115,7 @@ jobs:
           cp android/gradle.properties "$RUNNER_TEMP/gradle.properties"
           for switch in false true; do
             cp "$RUNNER_TEMP/gradle.properties" android/gradle.properties
-            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" >> android/gradle.properties
+            printf '\nmagic_camera.%s=%s\n' codes "$switch" labels "$switch" model "$switch" objects "$switch" >> android/gradle.properties
             flutter build apk --release
           done
 

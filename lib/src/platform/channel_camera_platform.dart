@@ -69,6 +69,19 @@ class ChannelCameraPlatform implements CameraPlatform {
   }
 
   @override
+  Future<CameraHost> host() async {
+    final Map<Object?, Object?> host = (await _call<Map<Object?, Object?>>(
+      'device',
+    ))!;
+
+    return CameraHost(
+      model: host['model']! as String,
+      system: host['system']! as String,
+      battery: (host['battery'] as num?)?.toDouble(),
+    );
+  }
+
+  @override
   Future<CameraPermission> permission(
     CameraPermissionKind kind, {
     required bool ask,
@@ -258,6 +271,11 @@ class ChannelCameraPlatform implements CameraPlatform {
         CameraInterruption.values.byName(report['reason']! as String),
       ),
       'resumable' => NativeResumable(id),
+      'heat' => NativeHeat(
+        id,
+        CameraHeat.values.byName(report['heat']! as String),
+        headroom: (report['headroom'] as num?)?.toDouble(),
+      ),
       'recorded' => NativeRecorded(
         id,
         file: switch (report['path'] as String?) {
@@ -289,8 +307,67 @@ class ChannelCameraPlatform implements CameraPlatform {
           index: label['index'] as int?,
         ),
     ],
+    objects: _objects(report),
+    took: switch (report['took'] as num?) {
+      null => null,
+      final num ms => Duration(microseconds: (ms * 1000).round()),
+    },
+    unit: switch (report['unit'] as String?) {
+      null => null,
+      final String unit => ProcessingUnit.values.byName(unit),
+    },
+    signals: report.containsKey('sharpness') ? _signals(report) : null,
     issue: _issue(report),
   );
+
+  /// The boxes travel as one list of numbers: left, top, width and height of
+  /// each object.
+  static List<CameraObject> _objects(Map<Object?, Object?> report) {
+    final Float32List? boxes = report['boxes'] as Float32List?;
+    if (boxes == null) return const <CameraObject>[];
+
+    final Float32List scores = report['scores']! as Float32List;
+    final Int32List indices = report['indices']! as Int32List;
+
+    return <CameraObject>[
+      for (int i = 0; i < scores.length; i++)
+        CameraObject(
+          label: '',
+          index: indices[i],
+          confidence: scores[i],
+          bounds: Rect.fromLTWH(
+            boxes[i * 4],
+            boxes[i * 4 + 1],
+            boxes[i * 4 + 2],
+            boxes[i * 4 + 3],
+          ),
+        ),
+    ];
+  }
+
+  static CameraSignals _signals(Map<Object?, Object?> report) {
+    final List<Object?>? gravity = report['gravity'] as List<Object?>?;
+
+    return CameraSignals(
+      sharpness: _double(report['sharpness']),
+      brightness: _double(report['brightness']),
+      motion: CameraMotion(
+        sideways: _double(report['sideways']),
+        up: _double(report['up']),
+        scale: _double(report['scale']),
+        confidence: _double(report['confidence']),
+      ),
+      gravity: gravity == null
+          ? null
+          : CameraGravity(
+              _double(gravity[0]),
+              _double(gravity[1]),
+              _double(gravity[2]),
+            ),
+      lensAngle: (report['lensAngle'] as num?)?.toDouble(),
+      frames: report['frames']! as int,
+    );
+  }
 
   static DetectorIssue? _issue(Map<Object?, Object?> report) =>
       switch (report['reason'] as String?) {

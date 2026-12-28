@@ -296,6 +296,111 @@ class ModelDetector extends ClassifierDetector {
   }
 }
 
+/// Finds things and their places with a detection model of the app, one file
+/// per platform. `doc/basics/detectors.md` says what a model has to look like.
+///
+/// Every analysed frame arrives as `ObjectsSeen`, empty ones too, and
+/// `state.value.of(detector).objects` holds the last. Neither is a presence:
+/// nothing enters or leaves. The state does not notify its listeners for a
+/// frame.
+class ObjectDetector extends CameraDetector {
+  const ObjectDetector({
+    required this.labels,
+    this.apple,
+    this.android,
+    this.threshold = 0.35,
+    this.most = 100,
+    this.readWindow,
+    super.every = const Duration(milliseconds: 200),
+  });
+
+  /// The asset key of an `.mlmodel` file, or of a `.mlpackage.tar`.
+  final String? apple;
+
+  /// The asset key of a `.tflite` file.
+  final String? android;
+
+  /// The names of the model's classes in their order, at least one.
+  final List<String> labels;
+
+  /// From 0 to 1.
+  final double threshold;
+
+  /// The most objects of one frame, the surest ones.
+  final int most;
+
+  /// Only an object whose centre is in here counts, as a code.
+  final CameraWindow? readWindow;
+
+  String? get _asset => _here(apple: apple, android: android);
+
+  @internal
+  @override
+  DetectorRequest? request(String key) {
+    if (labels.isEmpty) {
+      throw ArgumentError.value(labels, 'labels', 'Name the classes');
+    }
+
+    return _asset == null
+        ? null
+        : DetectorRequest(
+            key: key,
+            kind: DetectorKind.objects,
+            every: every,
+            asset: _asset,
+          );
+  }
+
+  /// The objects of [reading] that reach [threshold], named, the surest first.
+  @internal
+  List<CameraObject> objectsIn(NativeReading reading) {
+    final List<CameraObject> sure = <CameraObject>[
+      for (final CameraObject object in reading.objects)
+        if (object.confidence >= threshold) _named(object),
+    ]..sort((a, b) => b.confidence.compareTo(a.confidence));
+
+    return sure.take(most).toList();
+  }
+
+  CameraObject _named(CameraObject object) =>
+      object.label.isNotEmpty ||
+          object.index < 0 ||
+          object.index >= labels.length
+      ? object
+      : CameraObject(
+          label: labels[object.index],
+          index: object.index,
+          confidence: object.confidence,
+          bounds: object.bounds,
+        );
+}
+
+/// Reads how sharp, how bright and how much moved the picture is, and where
+/// down is. Every analysed frame arrives as `SignalsRead`, and
+/// `state.value.of(detector).signals` holds the last; the state does not notify
+/// its listeners for a frame.
+class SignalDetector extends CameraDetector {
+  const SignalDetector({
+    this.side = 160,
+    super.every = const Duration(milliseconds: 100),
+  });
+
+  /// The long side in pixels of the grey copy the signals are read from.
+  final int side;
+
+  @internal
+  @override
+  DetectorRequest? request(String key) =>
+      _here(apple: true, android: true) == null
+      ? null
+      : DetectorRequest(
+          key: key,
+          kind: DetectorKind.signals,
+          every: every,
+          maxSide: side,
+        );
+}
+
 /// Hands frames to the app as JPEG, on the event stream of the session. Without
 /// one no picture data reaches Dart while the camera runs.
 class FrameSampler extends CameraDetector {

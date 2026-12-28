@@ -67,6 +67,138 @@ class CameraLabel {
   String toString() => 'CameraLabel($name, $confidence)';
 }
 
+/// One thing that an `ObjectDetector` found in one frame.
+///
+/// Two frames share nothing: the same thing seen again is a new object.
+@immutable
+class CameraObject {
+  const CameraObject({
+    required this.label,
+    required this.index,
+    required this.confidence,
+    required this.bounds,
+  });
+
+  /// From the detector's `labels`, empty where [index] is past their end.
+  final String label;
+
+  /// The class in the model's own list.
+  final int index;
+
+  /// From 0 to 1.
+  final double confidence;
+
+  /// Where it is in the upright, unmirrored picture, from 0 to 1, as
+  /// [CameraCode.bounds].
+  final Rect bounds;
+
+  @override
+  String toString() => 'CameraObject($label, $confidence, $bounds)';
+}
+
+/// What a model of an `ObjectDetector` runs on. It is what the platform was
+/// asked to use: single operations of a model may still run elsewhere.
+enum ProcessingUnit { neural, graphics, processor }
+
+/// How warm the device says it is.
+enum CameraHeat { normal, light, serious, critical }
+
+/// How the picture's content moved since the frame analysed before.
+@immutable
+class CameraMotion {
+  const CameraMotion({
+    this.sideways = 0,
+    this.up = 0,
+    this.scale = 1,
+    this.confidence = 0,
+  });
+
+  /// To the right, as a share of the upright picture's width.
+  final double sideways;
+
+  /// Upwards, as a share of the upright picture's height.
+  final double up;
+
+  /// How much larger things became, around the middle of the picture: 1 for
+  /// no change.
+  final double scale;
+
+  /// From 0 to 1, the share of the picture that agrees. 0 where nothing could
+  /// be followed, as on a first frame or a covered lens; the rest says "no
+  /// motion" then.
+  final double confidence;
+
+  /// Where [bounds] of the frame before lies now.
+  Rect move(Rect bounds) => Rect.fromCenter(
+    center: Offset(
+      0.5 + (bounds.center.dx - 0.5) * scale + sideways,
+      0.5 + (bounds.center.dy - 0.5) * scale - up,
+    ),
+    width: bounds.width * scale,
+    height: bounds.height * scale,
+  );
+}
+
+/// The direction of the earth's pull, a unit vector in the axes of the upright
+/// picture: [x] to its right, [y] down it and [z] into it, away from the
+/// person who holds a back camera. An upright phone has about (0, 1, 0), one
+/// that looks at a table (0, 0, 1).
+@immutable
+class CameraGravity {
+  const CameraGravity(this.x, this.y, this.z);
+
+  final double x;
+  final double y;
+  final double z;
+
+  @override
+  String toString() => 'CameraGravity($x, $y, $z)';
+}
+
+/// What a `SignalDetector` says about one analysed frame.
+@immutable
+class CameraSignals {
+  const CameraSignals({
+    this.sharpness = 1,
+    this.brightness = 0.5,
+    this.motion = const CameraMotion(),
+    this.gravity,
+    this.lensAngle,
+    this.frames = 0,
+  });
+
+  /// Under this [brightness] the picture is too dark to judge: the lens is
+  /// covered or the room unlit.
+  static const double darkLimit = 0.12;
+
+  /// Under this [sharpness] the picture is blurred, at a `side` of 160. A
+  /// larger `side` keeps more of the blur and reads lower.
+  static const double blurLimit = 0.3;
+
+  /// Over this `sideways` or `up` between two analysed frames 100 ms apart the
+  /// picture moves too fast to be read.
+  static const double fastLimit = 0.08;
+
+  /// From 0 to 1: how much of the fine detail a blur would take away. It says
+  /// nothing under [darkLimit], where noise looks like detail.
+  final double sharpness;
+
+  /// The mean from 0 to 1.
+  final double brightness;
+
+  final CameraMotion motion;
+
+  /// Null where the device has no sensor, as a Mac.
+  final CameraGravity? gravity;
+
+  /// The angle across the upright picture's width, in degrees at the current
+  /// zoom. Null where the platform does not tell.
+  final double? lensAngle;
+
+  /// How many frames the camera delivered since it opened, analysed or not.
+  final int frames;
+}
+
 /// Why a detector does not run. "Not supported" is never "nothing there".
 enum DetectorIssue {
   /// There is no such detector on this platform.

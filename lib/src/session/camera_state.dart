@@ -33,6 +33,10 @@ class DetectorStatus {
     this.isMuted = false,
     this.codes = const <CameraCode>[],
     this.label,
+    this.objects = const <CameraObject>[],
+    this.took,
+    this.unit,
+    this.signals,
   });
 
   /// Why it does not run, null when it does.
@@ -46,6 +50,17 @@ class DetectorStatus {
   /// The label that is present, null for none.
   final CameraLabel? label;
 
+  /// What an `ObjectDetector` found in the frame it analysed last.
+  final List<CameraObject> objects;
+
+  /// How long its model ran for that frame, and on what. Null before the first.
+  final Duration? took;
+  final ProcessingUnit? unit;
+
+  /// What a `SignalDetector` read last, null before the first frame.
+  final CameraSignals? signals;
+
+  /// Whether a code or a label is there. Objects have no presence.
   bool get isPresent => codes.isNotEmpty || label != null;
 }
 
@@ -69,6 +84,7 @@ class CameraState {
     this.controls = const CameraControls(),
     this.recording,
     this.isCapturing = false,
+    this.heat = CameraHeat.normal,
     this._detectors = const <CameraDetector, DetectorStatus>{},
   });
 
@@ -83,6 +99,9 @@ class CameraState {
   final RecordingState? recording;
 
   final bool isCapturing;
+
+  /// How warm the device is, [CameraHeat.normal] where it does not tell.
+  final CameraHeat heat;
 
   final Map<CameraDetector, DetectorStatus> _detectors;
 

@@ -8,11 +8,19 @@ import '../platform/native_event.dart';
 import '../window/camera_window.dart';
 import 'camera_event.dart';
 import 'camera_state.dart';
+import 'object_follower.dart';
 
 /// The rules of one detector in one session: thresholds, windows, and when
 /// something entered or left.
 class DetectorRunner {
-  DetectorRunner(this.detector, this.key) {
+  DetectorRunner(this.detector, this.key, {required int Function() nextId})
+    : follower = switch (detector) {
+        ObjectDetector(follow: true) => ObjectFollower(
+          detector,
+          nextId: nextId,
+        ),
+        _ => null,
+      } {
     restart();
   }
 
@@ -20,6 +28,12 @@ class DetectorRunner {
 
   /// Its name on the platform, unique in the session.
   final String key;
+
+  /// What an `ObjectDetector` that follows knows over time.
+  final ObjectFollower? follower;
+
+  /// When the camera took the frame that was heard last.
+  Duration? seenAt;
 
   bool isMuted = false;
   DetectorIssue? issue;
@@ -34,7 +48,12 @@ class DetectorRunner {
   CameraSignals? _signals;
 
   /// Null while there is nothing for the platform to do.
-  DetectorRequest? get request => isMuted ? null : detector.request(key);
+  DetectorRequest? get request {
+    final DetectorRequest? request = isMuted ? null : detector.request(key);
+    final ObjectFollower? follower = this.follower;
+
+    return follower == null ? request : request?.following(follower.memory);
+  }
 
   DetectorStatus get status => DetectorStatus(
     issue: issue,
@@ -45,28 +64,26 @@ class DetectorRunner {
     took: _seen?.took,
     unit: _seen?.unit,
     signals: _signals,
+    tracks: follower?.tracks ?? const <CameraTrack>[],
   );
 
   /// Applies the rules to one analysed frame, and answers what happened.
+  /// [mayStart] is false for a frame that no new track may begin on.
   List<CameraEvent> hear(
     NativeReading reading, {
     required bool Function(CameraWindow? window, Rect bounds) isInWindow,
+    bool mayStart = true,
   }) => switch (detector) {
     final CodeDetector detector => _hearCodes(detector, <CameraCode>{
       for (final CameraCode code in detector.codesIn(reading))
         if (isInWindow(detector.readWindow, code.bounds)) code,
     }),
-    final ObjectDetector detector => <CameraEvent>[
-      _seen = ObjectsSeen(
-        detector,
-        detector.objectsIn(
-          reading,
-          isInside: (Rect bounds) => isInWindow(detector.readWindow, bounds),
-        ),
-        took: reading.took ?? Duration.zero,
-        unit: reading.unit ?? ProcessingUnit.processor,
-      ),
-    ],
+    final ObjectDetector detector => _hearObjects(
+      detector,
+      reading,
+      (Rect bounds) => isInWindow(detector.readWindow, bounds),
+      mayStart,
+    ),
     final SignalDetector detector => <CameraEvent>[
       SignalsRead(detector, _signals = reading.signals!),
     ],
@@ -76,6 +93,37 @@ class DetectorRunner {
     ),
     FrameSampler() => const <CameraEvent>[],
   };
+
+  List<CameraEvent> _hearObjects(
+    ObjectDetector detector,
+    NativeReading reading,
+    bool Function(Rect bounds) isInside,
+    bool mayStart,
+  ) {
+    final ObjectFollower? follower = this.follower;
+    final ScriptedTracks? scripted = reading.scripted;
+    // A frame of another kind of follower, or of none, moves no track.
+    final List<CameraEvent> happened = follower == null
+        ? const <CameraEvent>[]
+        : scripted != null
+        ? follower.play(scripted)
+        : reading.link != null
+        ? follower.hear(reading, mayStart: mayStart, isInside: isInside)
+        : const <CameraEvent>[];
+    seenAt = reading.at;
+
+    return <CameraEvent>[
+      _seen = ObjectsSeen(
+        detector,
+        detector.objectsIn(reading, isInside: isInside),
+        took: reading.took ?? Duration.zero,
+        unit: reading.unit ?? ProcessingUnit.processor,
+        tracks: follower?.tracks ?? const <CameraTrack>[],
+        linked: reading.link?.took,
+      ),
+      ...happened,
+    ];
+  }
 
   List<CameraEvent> _hearCodes(CodeDetector detector, Set<CameraCode> seen) {
     final List<CameraEvent> events = <CameraEvent>[];
@@ -129,6 +177,8 @@ class DetectorRunner {
     _label = null;
     _seen = null;
     _signals = null;
+    seenAt = null;
+    follower?.hide();
   }
 
   /// Ready to begin anew on the platform, which names its own issues again.

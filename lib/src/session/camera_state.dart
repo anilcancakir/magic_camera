@@ -37,6 +37,7 @@ class DetectorStatus {
     this.took,
     this.unit,
     this.signals,
+    this.tracks = const <CameraTrack>[],
   });
 
   /// Why it does not run, null when it does.
@@ -59,6 +60,10 @@ class DetectorStatus {
 
   /// What a `SignalDetector` read last, null before the first frame.
   final CameraSignals? signals;
+
+  /// Of an `ObjectDetector` that follows: every track in view, and the
+  /// confirmed ones out of view.
+  final List<CameraTrack> tracks;
 
   /// Whether a code or a label is there. Objects have no presence.
   bool get isPresent => codes.isNotEmpty || label != null;

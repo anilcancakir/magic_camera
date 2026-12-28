@@ -429,6 +429,9 @@ class _FakePlatform implements CameraPlatform {
       _detectors = detectors;
 
   @override
+  Future<void> pin(int id, int follow, List<int> frames) async {}
+
+  @override
   Future<void> set(
     int id, {
     bool? torch,

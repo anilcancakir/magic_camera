@@ -144,6 +144,12 @@ class ChannelCameraPlatform implements CameraPlatform {
       });
 
   @override
+  Future<void> pin(int id, int follow, List<int> frames) => _call<void>(
+    'pin',
+    <String, Object?>{'id': id, 'follow': follow, 'frames': frames},
+  );
+
+  @override
   Future<void> set(
     int id, {
     bool? torch,
@@ -310,7 +316,7 @@ class ChannelCameraPlatform implements CameraPlatform {
     objects: _objects(report),
     took: switch (report['took'] as num?) {
       null => null,
-      final num ms => Duration(microseconds: (ms * 1000).round()),
+      final num ms => _milliseconds(ms),
     },
     unit: switch (report['unit'] as String?) {
       null => null,
@@ -318,7 +324,26 @@ class ChannelCameraPlatform implements CameraPlatform {
     },
     signals: report.containsKey('sharpness') ? _signals(report) : null,
     issue: _issue(report),
+    at: switch (report['at'] as num?) {
+      null => null,
+      final num ms => _milliseconds(ms),
+    },
+    link: report.containsKey('links') ? _link(report) : null,
   );
+
+  static NativeLink _link(Map<Object?, Object?> report) => NativeLink(
+    frame: report['frame']! as int,
+    isKey: report['key']! as bool,
+    size: _size(report),
+    took: _milliseconds(report['linked']! as num),
+    links: <int, Float32List>{
+      for (final Map<Object?, Object?> link in _maps(report['links']))
+        link['frame']! as int: link['points']! as Float32List,
+    },
+  );
+
+  static Duration _milliseconds(num ms) =>
+      Duration(microseconds: (ms * 1000).round());
 
   /// The boxes travel as one list of numbers: left, top, width and height of
   /// each object.
@@ -410,6 +435,7 @@ class ChannelCameraPlatform implements CameraPlatform {
         'asset': detector.asset,
         'maxSide': detector.maxSide,
         'quality': detector.quality,
+        'follow': detector.follow,
       },
   ];
 

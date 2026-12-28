@@ -96,6 +96,62 @@ class CameraObject {
   String toString() => 'CameraObject($label, $confidence, $bounds)';
 }
 
+/// One thing over time, from an `ObjectDetector` that follows.
+///
+/// Two are equal when everything they say is.
+@immutable
+class CameraTrack {
+  const CameraTrack({
+    required this.id,
+    required this.object,
+    required this.bounds,
+    this.isConfirmed = true,
+    this.isInView = true,
+  });
+
+  /// Stays while the thing is followed, and is not used twice in a session.
+  final int id;
+
+  /// What the detector said of it last.
+  final CameraObject object;
+
+  /// Where it is in the frame analysed last, as [CameraObject.bounds]. For one
+  /// that is out of view it is where it was seen last.
+  final Rect bounds;
+
+  /// Whether it was found often and surely enough to be taken for a thing.
+  final bool isConfirmed;
+
+  final bool isInView;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CameraTrack &&
+      other.id == id &&
+      other.object == object &&
+      other.bounds == bounds &&
+      other.isConfirmed == isConfirmed &&
+      other.isInView == isInView;
+
+  @override
+  int get hashCode => Object.hash(id, object, bounds, isConfirmed, isInView);
+
+  @override
+  String toString() =>
+      'CameraTrack($id, ${object.label}, $bounds'
+      '${isConfirmed ? '' : ', unconfirmed'}${isInView ? '' : ', out of view'})';
+}
+
+/// A flat surface in the picture that `CameraSession.follow` is to find again.
+@immutable
+class SurfaceMark {
+  const SurfaceMark(this.points);
+
+  /// Three or more corners around it, from 0 to 1 in the upright, unmirrored
+  /// picture.
+  final List<Offset> points;
+}
+
 /// What a model of an `ObjectDetector` runs on. It is what the platform was
 /// asked to use: single operations of a model may still run elsewhere.
 enum ProcessingUnit { neural, graphics, processor }

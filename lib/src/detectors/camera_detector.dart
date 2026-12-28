@@ -305,6 +305,10 @@ class ModelDetector extends ClassifierDetector {
 /// `state.value.of(detector).objects` holds the last. Neither is a presence:
 /// nothing enters or leaves. The state does not notify its listeners for a
 /// frame.
+///
+/// With [follow] each thing also gets an id that stays while the camera moves:
+/// `state.value.of(detector).tracks`, with `TrackConfirmed`, `TrackLeft` and
+/// `TracksJoined`.
 class ObjectDetector extends CameraDetector {
   const ObjectDetector({
     required this.labels,
@@ -313,8 +317,21 @@ class ObjectDetector extends CameraDetector {
     this.threshold = 0.35,
     this.most = 100,
     this.readWindow,
+    this.follow = false,
+    this.confirmSightings = 3,
+    this.confirmAfter = const Duration(seconds: 1),
+    this.confirmScore = 0.35,
     super.every = const Duration(milliseconds: 200),
   });
+
+  /// Whether things are tracked over time. It costs time on every frame.
+  final bool follow;
+
+  /// A track is confirmed once it was found this often, over at least
+  /// [confirmAfter], and once with [confirmScore] or more.
+  final int confirmSightings;
+  final Duration confirmAfter;
+  final double confirmScore;
 
   /// The asset key of an `.mlmodel` file, or of a `.mlpackage.tar`.
   final String? apple;
@@ -369,6 +386,17 @@ class ObjectDetector extends CameraDetector {
 
     return sure.take(most).toList();
   }
+
+  /// Every object of [reading] that [isInside] takes, named, whatever it
+  /// reaches: tracking has thresholds of its own, and looks at weaker ones.
+  @internal
+  List<CameraObject> followedIn(
+    NativeReading reading, {
+    required bool Function(Rect bounds) isInside,
+  }) => <CameraObject>[
+    for (final CameraObject object in reading.objects)
+      if (isInside(object.bounds)) _named(object),
+  ];
 
   CameraObject _named(CameraObject object) =>
       object.label.isNotEmpty ||

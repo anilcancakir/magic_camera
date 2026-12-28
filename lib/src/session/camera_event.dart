@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'dart:ui';
+import 'dart:ui' show Offset, Size;
 
 import 'package:magic/magic.dart' show MagicFile;
 
@@ -68,6 +68,8 @@ class ObjectsSeen extends CameraEvent {
     this.objects, {
     required this.took,
     required this.unit,
+    this.tracks = const <CameraTrack>[],
+    this.linked,
   });
 
   final ObjectDetector detector;
@@ -77,6 +79,64 @@ class ObjectsSeen extends CameraEvent {
   final Duration took;
 
   final ProcessingUnit unit;
+
+  /// The tracks as they stand after this frame, for a detector that follows.
+  final List<CameraTrack> tracks;
+
+  /// How long it took to link this frame to earlier ones, for a detector that
+  /// follows.
+  final Duration? linked;
+}
+
+/// A track of a detector that follows was found often and surely enough. Once
+/// for each id.
+class TrackConfirmed extends CameraEvent {
+  const TrackConfirmed(this.detector, this.track);
+
+  final ObjectDetector detector;
+  final CameraTrack track;
+}
+
+/// A confirmed track went out of view. It keeps its id and may come back, which
+/// only `isInView` says. Nothing says so when the detector or the camera went
+/// off instead.
+class TrackLeft extends CameraEvent {
+  const TrackLeft(this.detector, this.track);
+
+  final ObjectDetector detector;
+  final CameraTrack track;
+}
+
+/// Two confirmed ids turned out to be one thing: [gone] is [kept] from now on,
+/// and what an app knows of it has to move.
+class TracksJoined extends CameraEvent {
+  const TracksJoined(this.detector, {required this.kept, required this.gone});
+
+  final ObjectDetector detector;
+  final int kept;
+  final int gone;
+}
+
+/// A marked surface is in the frame analysed last.
+class SurfaceSeen extends CameraEvent {
+  const SurfaceSeen(this.id, this.points, this.confidence);
+
+  /// What `CameraSession.follow` answered.
+  final int id;
+
+  /// The corners of the mark, where they are now, as `SurfaceMark.points`.
+  /// They may lie beside the picture.
+  final List<Offset> points;
+
+  /// The share of the matched points that agree, from 0 to 1.
+  final double confidence;
+}
+
+/// A surface that was seen is not found any more. It may come back.
+class SurfaceLost extends CameraEvent {
+  const SurfaceLost(this.id);
+
+  final int id;
 }
 
 /// One frame analysed by a `SignalDetector`.

@@ -8,7 +8,10 @@ import 'track_box.dart';
 
 /// One box a detector found in a frame.
 class Detection {
-  const Detection(this.box, this.score, this.index);
+  const Detection(this.box, this.score, this.index, [this.data]);
+
+  /// Whatever the caller wants back with a track.
+  final Object? data;
 
   final TrackBox box;
 
@@ -149,6 +152,19 @@ class Tracker {
   int _count = 0;
 
   Iterable<Track> get tracks => _tracks.values;
+
+  /// Forgets everything, as for another camera.
+  void reset() {
+    _tracks.clear();
+    _keys.clear();
+    _joinedInto.clear();
+    _apart.clear();
+    _votes.clear();
+    _unjudged.clear();
+    _jobs.clear();
+    _joins.clear();
+    _count = 0;
+  }
 
   /// Whether [work] has something to do.
   bool get hasWork => _jobs.isNotEmpty || _unjudged.isNotEmpty;

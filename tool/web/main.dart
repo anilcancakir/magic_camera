@@ -273,6 +273,12 @@ void _note(CameraEvent event) {
     ),
     DetectorIssueChanged(:final DetectorIssue? issue) => ('issue', issue?.name),
     ObjectsSeen() => ('objects', null),
+    // No detector follows in a browser.
+    TrackConfirmed() ||
+    TrackLeft() ||
+    TracksJoined() ||
+    SurfaceSeen() ||
+    SurfaceLost() => ('tracking', null),
     SignalsRead() => ('signals', null),
     HeatChanged(:final CameraHeat heat) => ('heat', heat.name),
     AutoCaptured(:final MagicFile file) => ('photo', _keep(file)),

@@ -271,7 +271,7 @@ class CameraSession {
     // 3. From here on the opening has a name, and may be dropped at any time.
     final CameraRun run = _run = hub.begin(_hear);
     for (final DetectorRunner runner in _runners) {
-      runner.restart();
+      runner.restart().map(SurfaceLost.new).forEach(_emit);
     }
     _become(const CameraOpening());
 
@@ -461,7 +461,7 @@ class CameraSession {
     _heatRule.reset();
     _trail.clear();
     for (final DetectorRunner runner in _runners) {
-      runner.clear();
+      runner.clear().map(SurfaceLost.new).forEach(_emit);
     }
     _watchHold();
     run.end();
@@ -513,9 +513,8 @@ class CameraSession {
     );
     if (runner.isMuted == muted) return;
 
-    runner
-      ..isMuted = muted
-      ..restart();
+    runner.isMuted = muted;
+    runner.restart().map(SurfaceLost.new).forEach(_emit);
     _watchHold();
     _refresh();
     await _changeDetectors();
@@ -544,10 +543,8 @@ class CameraSession {
             ),
     ];
     for (final DetectorRunner removed in before.values) {
-      removed.clear();
-      for (final int id in removed.follower?.surfaces.clear() ?? <int>[]) {
-        _emit(SurfaceLost(id));
-      }
+      removed.clear().map(SurfaceLost.new).forEach(_emit);
+      removed.follower?.surfaces.clear();
     }
   }
 
@@ -620,6 +617,9 @@ class CameraSession {
         _emit(FrameSampled(detector, event.bytes, event.size));
       case NativeSurface():
         final List<Offset>? points = event.points;
+        for (final DetectorRunner runner in _runners) {
+          runner.follower?.surfaces.say(event.surface, isSeen: points != null);
+        }
         _emit(
           points == null
               ? SurfaceLost(event.surface)
@@ -646,7 +646,9 @@ class CameraSession {
     if (runner == null || runner.issue == event.issue) return;
 
     runner.issue = event.issue;
-    if (event.issue != null) runner.clear();
+    if (event.issue != null) {
+      runner.clear().map(SurfaceLost.new).forEach(_emit);
+    }
     _watchHold();
     _refresh();
     _emit(DetectorIssueChanged(runner.detector, event.issue));
@@ -702,9 +704,15 @@ class CameraSession {
         signals.brightness >= CameraSignals.darkLimit &&
         signals.sharpness < CameraSignals.blurLimit;
 
+    // The limit is for signals 100 ms apart.
+    final Duration? step = _trail.step;
+    final double limit = step == null
+        ? CameraSignals.fastLimit
+        : CameraSignals.fastLimit * step.inMicroseconds / 100000;
+
     return !isBlurred &&
-        signals.motion.sideways.abs() <= CameraSignals.fastLimit &&
-        signals.motion.up.abs() <= CameraSignals.fastLimit;
+        signals.motion.sideways.abs() <= limit &&
+        signals.motion.up.abs() <= limit;
   }
 
   // ---------------------------------------------------------------------------
@@ -722,16 +730,22 @@ class CameraSession {
       final ObjectFollower? follower = runner.follower;
       if (follower == null) continue;
 
-      while (follower.hasWork && !_isDisposed) {
-        _tell(follower.join(_joinPortion));
-        if (follower.hasWork) await Future<void>.delayed(Duration.zero);
-      }
-      if (!_isDisposed) _tell(follower.joinAll());
+      await _join(follower);
+      follower.judgeAgain();
+      await _join(follower);
+    }
+  }
+
+  /// Does the joining that waits, and lets frames through between portions.
+  Future<void> _join(ObjectFollower follower) async {
+    while (follower.hasWork && !_isDisposed) {
+      _tell(follower.join(_joinPortion));
+      if (follower.hasWork) await Future<void>.delayed(Duration.zero);
     }
   }
 
   /// Small pieces of work, far under a frame's time together.
-  static const int _joinPortion = 48;
+  static const int _joinPortion = 16;
 
   void _scheduleJoining() {
     if (_joining != null ||
@@ -763,8 +777,8 @@ class CameraSession {
   /// `SurfaceLost` once when it is not.
   ///
   /// It needs an `ObjectDetector` with `follow: true`, whose frames carry it,
-  /// and throws a [StateError] without one or before its first frame, and an
-  /// [ArgumentError] for fewer than three points.
+  /// and throws a [StateError] without one or before its first frame since it
+  /// last started, and an [ArgumentError] for fewer than three points.
   int follow(SurfaceMark mark) {
     _checkAlive();
     if (mark.points.length < 3) {

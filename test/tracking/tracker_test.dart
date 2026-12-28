@@ -119,6 +119,19 @@ void main() {
     });
   });
 
+  test('a link is thinned evenly, and its pairs stay whole', () {
+    final PointLink link = PointLink(
+      Float32List.fromList(<double>[
+        for (int i = 0; i < 600; i++) ...<double>[i + 0.0, 1, i + 0.0, 2],
+      ]),
+    );
+
+    final PointLink thin = link.reversed.thinned;
+
+    expect(thin.length, PointLink.most);
+    expect((thin.fromX(1), thin.fromY(1), thin.toY(1)), (3, 2, 1));
+  });
+
   group('Tracker', () {
     test('keeps an id while the thing moves', () {
       final Tracker rules = tracker();

@@ -80,4 +80,11 @@ check(
 for _ in 0..<200 { _ = memory.add(others, width: 270, height: 360) }
 check(memory.keyCount == 60, "no more than 60 key frames", "\(memory.keyCount)")
 
+// A small mark has few of the points, so none is left out to it.
+let marked = FrameMemory()
+let mark = marked.add(wall, width: 270, height: 360)
+marked.pin([mark.frame])
+let all = marked.add(moved, width: 270, height: 360).links[0].points.count / 4
+check(all > 200, "a link to a pinned frame carries every point", "\(all)")
+
 endOfChecks()

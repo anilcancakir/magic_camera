@@ -84,8 +84,10 @@ final class FrameMemory {
     added += 1
 
     func link(_ from: Kept) -> (frame: Int, points: [Float]) {
+      // A small mark has few of the points, so a pinned frame's link leaves none out.
       let points = Linking.link(
-        from.features, features, width: Double(width), height: Double(height))
+        from.features, features, width: Double(width), height: Double(height),
+        most: pinned[from.frame] == nil ? Linking.mostPoints : Int.max)
       return (from.frame, points)
     }
     func isUseful(_ link: (frame: Int, points: [Float])) -> Bool {
@@ -106,7 +108,9 @@ final class FrameMemory {
     let keyFrames = Set(keys.map { $0.kept.frame })
     let near = (before.filter { keyFrames.contains($0.frame) } + candidates.map { link($0.kept) })
       .filter(isUseful)
-      .sorted { $0.points.count > $1.points.count }
+      .sorted {
+        min($0.points.count, 4 * Linking.mostPoints) > min($1.points.count, 4 * Linking.mostPoints)
+      }
       .prefix(Self.nearKeys)
     links += near.filter { !done.contains($0.frame) }
     done.formUnion(near.map { $0.frame })

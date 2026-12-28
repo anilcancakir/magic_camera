@@ -48,6 +48,19 @@ class LinkedFrame {
 
   /// From an earlier frame, by its number, to this one.
   final Map<int, PointLink> links;
+
+  /// This frame with no more points a link than the rules work on.
+  LinkedFrame get thinned => LinkedFrame(
+    frame: frame,
+    isKey: isKey,
+    size: size,
+    at: at,
+    detections: detections,
+    links: <int, PointLink>{
+      for (final MapEntry<int, PointLink> link in links.entries)
+        link.key: link.value.thinned,
+    },
+  );
 }
 
 /// One thing over time.
@@ -146,6 +159,9 @@ class Tracker {
   /// share the most points, as `(points, likeness)`.
   final Map<(int, int), List<(int, double)>> _votes =
       <(int, int), List<(int, double)>>{};
+
+  /// The pairs to judge, in turn: the set says which of the queue still are.
+  final Queue<(int, int)> _due = Queue<(int, int)>();
   final Set<(int, int)> _unjudged = <(int, int)>{};
   final Queue<void Function()> _jobs = Queue<void Function()>();
   final List<Join> _joins = <Join>[];
@@ -160,6 +176,7 @@ class Tracker {
     _joinedInto.clear();
     _apart.clear();
     _votes.clear();
+    _due.clear();
     _unjudged.clear();
     _jobs.clear();
     _joins.clear();
@@ -167,7 +184,7 @@ class Tracker {
   }
 
   /// Whether [work] has something to do.
-  bool get hasWork => _jobs.isNotEmpty || _unjudged.isNotEmpty;
+  bool get hasWork => _jobs.isNotEmpty || _due.isNotEmpty;
 
   /// The id that [id] is known by now.
   int idOf(int id) {
@@ -182,7 +199,8 @@ class Tracker {
   /// Takes one frame in. [mayStart] is false for a picture that is too blurred
   /// or moves too fast to begin a new id on; a frame without any link begins
   /// none either, unless it is the first.
-  void hear(LinkedFrame frame, {bool mayStart = true}) {
+  void hear(LinkedFrame heard, {bool mayStart = true}) {
+    final LinkedFrame frame = heard.thinned;
     final int count = ++_count;
     final _Record record = _Record(frame.size);
     final Map<int, int> on = <int, int>{};
@@ -360,9 +378,13 @@ class Tracker {
     }
 
     track._isConfirmed = true;
-    _unjudged.addAll(
-      _votes.keys.where((pair) => pair.$1 == track.id || pair.$2 == track.id),
-    );
+    _votes.keys
+        .where((pair) => pair.$1 == track.id || pair.$2 == track.id)
+        .forEach(_queue);
+  }
+
+  void _queue((int, int) pair) {
+    if (_unjudged.add(pair)) _due.add(pair);
   }
 
   void _keepApart(_Record record) {
@@ -416,7 +438,7 @@ class Tracker {
         votes.sort((a, b) => b.$1.compareTo(a.$1));
         votes.removeLast();
       }
-      _unjudged.add(pair);
+      _queue(pair);
     }
   }
 
@@ -426,19 +448,21 @@ class Tracker {
       if (_jobs.isNotEmpty) {
         _jobs.removeFirst()();
       } else {
-        final (int, int) pair = _unjudged.first;
-        _unjudged.remove(pair);
-        _judge(pair);
+        final (int, int) pair = _due.removeFirst();
+        if (_unjudged.remove(pair)) _judge(pair);
       }
     }
   }
+
+  /// Has every pair looked at once more.
+  void judgeAgain() => (_votes.keys.toList()..sort(_byIds)).forEach(_queue);
 
   /// Does all the joining that is left, and looks at every pair once more.
   void joinAll() {
     while (_jobs.isNotEmpty) {
       _jobs.removeFirst()();
     }
-    _unjudged.addAll(_votes.keys.toList()..sort(_byIds));
+    judgeAgain();
     while (hasWork) {
       work(1);
     }
@@ -518,7 +542,7 @@ class Tracker {
         ..addAll(votes)
         ..sort((a, b) => b.$1.compareTo(a.$1));
       if (all.length > _mostVotes) all.length = _mostVotes;
-      _unjudged.add(next);
+      _queue(next);
     }
   }
 

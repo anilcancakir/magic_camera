@@ -21,6 +21,10 @@ class MotionTrail {
   CameraSignals? get signals => _signals;
   Duration? get latest => _latest;
 
+  /// The time the motion of [signals] is measured over, null for the first.
+  Duration? get step =>
+      _steps.isEmpty ? null : _steps.last.to - _steps.last.from;
+
   /// The signals of the frame taken at [at].
   void add(CameraSignals signals, Duration at) {
     final Duration? before = _latest;

@@ -31,7 +31,8 @@ class ObjectFollower {
   int get memory => _memory;
   int _memory = ++_lastMemory;
 
-  /// The frame linked last, null before the first and after [restart].
+  /// The frame linked last, null before the first and after [hide] or
+  /// [restart]: the picture moved on since, so no mark fits it.
   ({int frame, FrameSize size})? get lastFrame => _lastFrame;
   ({int frame, FrameSize size})? _lastFrame;
 
@@ -110,12 +111,8 @@ class ObjectFollower {
     return _changes();
   }
 
-  /// Does all the joining that is left.
-  List<CameraEvent> joinAll() {
-    _tracker.joinAll();
-
-    return _changes();
-  }
+  /// Has every pair looked at once more.
+  void judgeAgain() => _tracker.judgeAgain();
 
   List<CameraEvent> _changes() {
     final List<Join> joins = _tracker.takeJoins();
@@ -177,8 +174,9 @@ class ObjectFollower {
   }
 
   /// Nothing is in view, without a word: nothing was seen leaving. What is
-  /// known stays.
-  void hide() {
+  /// known stays. Answers the surfaces that were seen.
+  List<int> hide() {
+    _lastFrame = null;
     _tracker.hide();
     _tracks = List<CameraTrack>.unmodifiable(<CameraTrack>[
       for (final CameraTrack track in _tracks)
@@ -190,6 +188,8 @@ class ObjectFollower {
             isInView: false,
           ),
     ]);
+
+    return surfaces.hide();
   }
 
   /// Starts anew, as with another camera. Answers the surfaces that were seen

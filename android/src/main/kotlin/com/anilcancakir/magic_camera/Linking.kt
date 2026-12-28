@@ -85,13 +85,14 @@ internal object Linking {
 
     /**
      * The matches that move as one of up to three flat surfaces does, as x, y in [a] and x, y in
-     * [b], at most [MOST_POINTS] of them. [width] and [height] are of the grey copies.
+     * [b], at most [most] of them. [width] and [height] are of the grey copies.
      */
     fun link(
         a: Features,
         b: Features,
         width: Double,
         height: Double,
+        most: Int = MOST_POINTS,
     ): FloatArray {
         if (min(a.count, b.count) < LEAST_FEATURES) return FloatArray(0)
 
@@ -121,7 +122,7 @@ internal object Linking {
         }
 
         val kept = found.indices.filter { isKept[it] }
-        val count = min(kept.size, MOST_POINTS)
+        val count = min(kept.size, most)
         val numbers = FloatArray(4 * count)
         // Spread over all of them, not the strongest only.
         for (i in 0 until count) {

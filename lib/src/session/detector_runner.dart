@@ -166,8 +166,9 @@ class DetectorRunner {
     ];
   }
 
-  /// Forgets what is there, without a word: nothing was seen leaving.
-  void clear() {
+  /// Forgets what is there, without a word: nothing was seen leaving. Answers
+  /// the surfaces that were seen, which have to be reported as lost.
+  List<int> clear() {
     for (final (_, Presence presence) in _codes.values) {
       presence.cancel();
     }
@@ -178,14 +179,18 @@ class DetectorRunner {
     _seen = null;
     _signals = null;
     seenAt = null;
-    follower?.hide();
+
+    return follower?.hide() ?? const <int>[];
   }
 
   /// Ready to begin anew on the platform, which names its own issues again.
-  void restart() {
-    clear();
+  /// Answers as [clear] does.
+  List<int> restart() {
+    final List<int> lost = clear();
     issue = detector.request(key) == null
         ? DetectorIssue.unsupportedPlatform
         : null;
+
+    return lost;
   }
 }

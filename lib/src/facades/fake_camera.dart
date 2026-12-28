@@ -282,6 +282,17 @@ class _FakePlatform implements CameraPlatform {
   Duration clock = Duration.zero;
 
   final Map<int, CameraTrack> _tracks = <int, CameraTrack>{};
+  Set<int> _follows = const <int>{};
+
+  /// Another frame memory, as with another camera, knows no track.
+  void _take(List<DetectorRequest> detectors) {
+    _detectors = detectors;
+    final Set<int> follows = <int>{
+      for (final DetectorRequest detector in detectors) ?detector.follow,
+    };
+    if (!follows.containsAll(_follows)) _tracks.clear();
+    if (follows.isNotEmpty) _follows = follows;
+  }
 
   /// What waits for [openingTime], null once it was closed.
   int? _opening;
@@ -524,7 +535,7 @@ class _FakePlatform implements CameraPlatform {
     if (failure != null) throw CameraException(failure);
 
     this.request = request;
-    _detectors = request.detectors;
+    _take(request.detectors);
     lens = devices
         .where((CameraDevice device) => device.id == request.cameraId)
         .map((CameraDevice device) => device.lens)
@@ -551,7 +562,7 @@ class _FakePlatform implements CameraPlatform {
 
   @override
   Future<void> setDetectors(int id, List<DetectorRequest> detectors) async =>
-      _detectors = detectors;
+      _take(detectors);
 
   @override
   Future<void> pin(int id, int follow, List<int> frames) async {}

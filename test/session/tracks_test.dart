@@ -19,6 +19,12 @@ const SignalDetector _signals = SignalDetector();
 
 const Rect _left = Rect.fromLTWH(0.1, 0.4, 0.2, 0.2);
 const Rect _right = Rect.fromLTWH(0.6, 0.4, 0.2, 0.2);
+const SurfaceMark square = SurfaceMark(<Offset>[
+  Offset(0.15, 0.15),
+  Offset(0.75, 0.15),
+  Offset(0.75, 0.75),
+  Offset(0.15, 0.75),
+]);
 
 /// The links of one frame to the ones before it, as the native half sends them:
 /// a grid of spots that moved [by] of the picture since each.
@@ -172,6 +178,62 @@ void main() {
       await session.dispose();
     });
 
+    testWidgets('a muted detector loses its surfaces and takes no new mark', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_things]),
+      );
+      await tester.pump();
+      await see(tester, _linked(1, boxes: const <Rect>[]));
+      final int id = session.follow(square);
+      await see(
+        tester,
+        _linked(2, boxes: const <Rect>[], by: <int, Offset>{1: Offset.zero}),
+      );
+
+      await session.mute(_things);
+      await tester.pump();
+
+      expect(events.whereType<SurfaceLost>().single.id, id);
+      // The picture moved on since the last frame that was analysed.
+      expect(() => session.follow(square), throwsStateError);
+      await session.mute(_things, muted: false);
+      await tester.pump();
+      expect(() => session.follow(square), throwsStateError);
+
+      await session.dispose();
+    });
+
+    testWidgets('judges a fast swing by the time between two signals', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_things, _signals]),
+      );
+      await tester.pump();
+      // 0.1 of the picture in 300 ms is a calm pan.
+      for (final int at in <int>[200, 500]) {
+        await native.report('result', <String, Object?>{
+          'id': native.lastId,
+          'detector': native.keyOf('signals'),
+          'sharpness': 0.9,
+          'brightness': 0.5,
+          'sideways': 0.1,
+          'up': 0,
+          'scale': 1,
+          'confidence': 1,
+          'frames': 1,
+          'at': at,
+        });
+      }
+
+      await see(tester, _linked(1, boxes: <Rect>[_left]));
+      expect(session.state.value.of(_things).tracks, hasLength(1));
+
+      await session.dispose();
+    });
+
     testWidgets('begins no id on a blurred frame', (WidgetTester tester) async {
       final CameraSession session = await open(
         CameraSession(detect: <CameraDetector>[_things, _signals]),
@@ -285,6 +347,48 @@ void main() {
       expect(track.id, 1);
       expect(track.bounds, _right);
       expect(track.isInView, isTrue);
+
+      await session.dispose();
+    });
+
+    testWidgets('forgets the tracks with another camera', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_things]),
+      );
+      await tester.pump();
+      camera.seeTracks(<int, Rect>{1: _left});
+
+      await session.switchTo(lens: CameraLens.front);
+      await tester.pump();
+      camera.seeTracks(const <int, Rect>{});
+      await tester.pump();
+
+      expect(session.state.value.of(_things).tracks, isEmpty);
+      expect(events.whereType<TrackConfirmed>(), hasLength(1));
+
+      await session.dispose();
+    });
+
+    testWidgets('loses a played surface when the detector is muted', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_things]),
+      );
+      await tester.pump();
+      camera.seeTracks(const <int, Rect>{});
+      final int id = session.follow(square);
+      camera.loseSurface(id);
+      camera.seeSurface(id, square.points);
+      await tester.pump();
+      events.clear();
+
+      await session.mute(_things);
+      await tester.pump();
+
+      expect(events.whereType<SurfaceLost>().single.id, id);
 
       await session.dispose();
     });

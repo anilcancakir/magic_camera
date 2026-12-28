@@ -67,8 +67,10 @@ enum Linking {
   }
 
   /// The matches that move as one of up to three flat surfaces does, as x, y in `a` and x, y in
-  /// `b`, at most `mostPoints` of them. `width` and `height` are of the grey copies.
-  static func link(_ a: Features, _ b: Features, width: Double, height: Double) -> [Float] {
+  /// `b`, at most `most` of them. `width` and `height` are of the grey copies.
+  static func link(
+    _ a: Features, _ b: Features, width: Double, height: Double, most: Int = mostPoints
+  ) -> [Float] {
     if min(a.count, b.count) < leastFeatures { return [] }
 
     let found = matches(a, b)
@@ -99,7 +101,7 @@ enum Linking {
     }
 
     let kept = found.indices.filter { isKept[$0] }
-    let count = min(kept.count, mostPoints)
+    let count = min(kept.count, most)
     var numbers: [Float] = []
     numbers.reserveCapacity(4 * count)
     // Spread over all of them, not the strongest only.

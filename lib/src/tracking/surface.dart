@@ -60,14 +60,25 @@ class SurfaceFollower {
 
   /// Forgets all, and answers the ones that were seen.
   List<int> clear() {
-    final List<int> seen = <int>[
-      for (final MapEntry<int, _Surface> entry in _surfaces.entries)
-        if (entry.value.isSeen) entry.key,
-    ];
+    final List<int> seen = hide();
     _surfaces.clear();
 
     return seen;
   }
+
+  /// Nothing is in the picture: answers the ones that were seen.
+  List<int> hide() {
+    final List<int> seen = <int>[];
+    for (final MapEntry<int, _Surface> entry in _surfaces.entries) {
+      if (entry.value.isSeen) seen.add(entry.key);
+      entry.value.isSeen = false;
+    }
+
+    return seen;
+  }
+
+  /// Notes what was said of a surface without a frame of it, as a test does.
+  void say(int id, {required bool isSeen}) => _surfaces[id]?.isSeen = isSeen;
 
   /// Where the surfaces are in [frame]: the ones it shows, and the ids of
   /// those that the frame before showed and this one does not.
@@ -154,7 +165,9 @@ class SurfaceFollower {
     // One scale for both axes, so that a distance stays one.
     final double unit = max(size.width, size.height) / 2;
     final List<_Pair> pairs = <_Pair>[
-      for (final int i in inside)
+      for (final int i in <int>[
+        for (final int n in PointLink.spread(inside.length)) inside[n],
+      ])
         (
           x: link.fromX(i) * size.width / unit - 1,
           y: link.fromY(i) * size.height / unit - 1,
@@ -166,7 +179,7 @@ class SurfaceFollower {
     if (found == null) return null;
 
     final (List<double> h, int agreeing) = found;
-    final double share = agreeing / inside.length;
+    final double share = agreeing / pairs.length;
     if (agreeing < _leastAgreeing || share < _leastShare) return null;
 
     final List<Spot> moved = <Spot>[];

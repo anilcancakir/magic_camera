@@ -107,4 +107,16 @@ class LinksTest {
         repeat(200) { add(other) }
         assertEquals(60, memory.keyCount)
     }
+
+    @Test
+    fun `a link to a pinned frame carries every point`() {
+        val memory = FrameMemory()
+        val mark = memory.add(features("wall"), 270, 360)
+        memory.pin(listOf(mark.frame))
+
+        // A small mark has few of the points, so none is left out to it.
+        val link = memory.add(features("moved"), 270, 360).links.first()
+
+        assertTrue(link.points.size / 4 > 200)
+    }
 }

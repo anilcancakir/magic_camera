@@ -269,9 +269,10 @@ int markTable(CameraSession session, void Function(List<Offset>? corners) moved)
 }
 ```
 
-- The session needs an `ObjectDetector` with `follow: true` that has analysed a frame, or `follow` throws a `StateError`. Three or more `points`, from 0 to 1 as `bounds`.
+- The session needs an `ObjectDetector` with `follow: true` that has analysed a frame since it last started, or `follow` throws a `StateError`. Three or more `points`, from 0 to 1 as `bounds`.
 - `SurfaceSeen(id, points, confidence)` arrives with every analysed frame that holds it; the points may lie beside the picture. `confidence` is the share of the matched points that agree.
 - `SurfaceLost(id)` arrives once when it is not found, and it comes back under the same id. It is found only with at least 18 agreeing points inside the mark, a quarter of those there, at a tenth to fifteen times the marked size. A plain surface without texture is never found.
+- A pause, `stop` or `mute` reports it lost too, and it comes back once it is found again.
 - `session.unfollow(id)` stops it. A camera switch reports it lost and forgets it.
 
 <a name="signals"></a>

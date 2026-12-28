@@ -1,6 +1,7 @@
 package com.anilcancakir.magic_camera
 
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.min
 
 // What is remembered of analysed frames, and how a new one links to them. FrameMemory.swift does
 // the same.
@@ -64,8 +65,18 @@ internal class FrameMemory {
         val isKey = added % KEY_EVERY == 0
         added++
 
+        // A small mark has few of the points, so a pinned frame's link leaves none out.
         fun link(from: Kept) =
-            FrameLink(from.frame, Linking.link(from.features, features, width.toDouble(), height.toDouble()))
+            FrameLink(
+                from.frame,
+                Linking.link(
+                    from.features,
+                    features,
+                    width.toDouble(),
+                    height.toDouble(),
+                    if (from.frame in pinned) Int.MAX_VALUE else Linking.MOST_POINTS,
+                ),
+            )
 
         fun isUseful(link: FrameLink) = link.points.size >= 4 * LEAST_POINTS
 
@@ -86,7 +97,7 @@ internal class FrameMemory {
         val near =
             (before.filter { it.frame in keyFrames } + candidates.map { link(it.first) })
                 .filter(::isUseful)
-                .sortedByDescending { it.points.size }
+                .sortedByDescending { min(it.points.size, 4 * Linking.MOST_POINTS) }
                 .take(NEAR_KEYS)
         links += near.filter { it.frame !in done }
         near.forEach { done.add(it.frame) }

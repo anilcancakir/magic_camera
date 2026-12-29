@@ -29,6 +29,50 @@ enum CaptureDevices {
       ?? devices.first
   }
 
+  /// The several lenses of this side as one camera, when `main` is the main one of them and an
+  /// ultra-wide one lets it zoom out. `main` itself where the phone has none, or where they do not
+  /// take the largest of `presets` that `main` takes.
+  static func widened(
+    _ main: AVCaptureDevice, presets: [AVCaptureSession.Preset]
+  ) -> AVCaptureDevice {
+    #if os(iOS)
+      guard main.deviceType == .builtInWideAngleCamera,
+        let several = AVCaptureDevice.DiscoverySession(
+          deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera], mediaType: .video,
+          position: main.position
+        ).devices.first,
+        presets.first(where: several.supportsSessionPreset)
+          == presets.first(where: main.supportsSessionPreset)
+      else { return main }
+
+      return several
+    #else
+      return main
+    #endif
+  }
+
+  /// The one `device` is known by: `all` lists the lenses and not what they are together.
+  static func id(of device: AVCaptureDevice) -> String {
+    #if os(iOS)
+      let main = device.constituentDevices.first { $0.deviceType == .builtInWideAngleCamera }
+      return (main ?? device).uniqueID
+    #else
+      return device.uniqueID
+    #endif
+  }
+
+  #if os(iOS)
+    /// The system's zoom factor at which the main lens shows its whole picture. The system counts
+    /// from the widest lens, the package from the main one, as Android does.
+    static func mainZoom(of device: AVCaptureDevice) -> CGFloat {
+      guard device.constituentDevices.first?.deviceType == .builtInUltraWideCamera,
+        let factor = device.virtualDeviceSwitchOverVideoZoomFactors.first
+      else { return 1 }
+
+      return CGFloat(truncating: factor)
+    }
+  #endif
+
   static func lens(of device: AVCaptureDevice) -> String {
     switch device.position {
     case .front: return "front"

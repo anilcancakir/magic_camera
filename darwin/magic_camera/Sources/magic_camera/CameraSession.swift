@@ -248,7 +248,7 @@ final class CameraSession {
   private var opened: [String: Any?] {
     [
       "textureId": textureId,
-      "cameraId": device?.uniqueID,
+      "cameraId": device.map(CaptureDevices.id),
       "lens": device.map(CaptureDevices.lens),
       "abilities": abilities,
     ]

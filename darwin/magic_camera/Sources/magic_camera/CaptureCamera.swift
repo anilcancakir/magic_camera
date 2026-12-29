@@ -60,10 +60,12 @@ final class CaptureCamera {
 
   /// Puts the session together, without starting it.
   func configure(_ settings: CameraSettings, pipeline: FramePipeline) throws -> AVCaptureDevice {
-    guard let device = CaptureDevices.device(id: settings.cameraId, lens: settings.lens) else {
+    guard let main = CaptureDevices.device(id: settings.cameraId, lens: settings.lens) else {
       throw CameraError(.noCamera, "The device has no such camera.")
     }
 
+    let wanted = presets(settings)
+    let device = CaptureDevices.widened(main, presets: wanted)
     let input = try AVCaptureDeviceInput(device: device)
     session.beginConfiguration()
     defer { session.commitConfiguration() }
@@ -72,7 +74,7 @@ final class CaptureCamera {
       throw CameraError(.failed, "The camera was not accepted.")
     }
     session.addInput(input)
-    session.sessionPreset = preset(settings)
+    session.sessionPreset = wanted.first(where: session.canSetSessionPreset) ?? .high
 
     // Flutter draws other formats with the colours of an older standard.
     frames.videoSettings = [
@@ -112,7 +114,14 @@ final class CaptureCamera {
         device.focusMode = .continuousAutoFocus
       }
       #if os(iOS)
-        device.videoZoomFactor = device.minAvailableVideoZoomFactor
+        // By itself the system takes the ultra-wide lens for something near or dark, and enlarges
+        // its picture. The lens changes with the zoom only, so that 1 is always the main one.
+        if device.primaryConstituentDeviceSwitchingBehavior != .unsupported {
+          device.setPrimaryConstituentDeviceSwitchingBehavior(
+            .restricted, restrictedSwitchingBehaviorConditions: [])
+        }
+        device.videoZoomFactor = max(
+          CaptureDevices.mainZoom(of: device), device.minAvailableVideoZoomFactor)
         device.setExposureTargetBias(0)
       #endif
       device.unlockForConfiguration()
@@ -141,7 +150,8 @@ final class CaptureCamera {
     }
   }
 
-  private func preset(_ settings: CameraSettings) -> AVCaptureSession.Preset {
+  /// From the one that is wanted most.
+  private func presets(_ settings: CameraSettings) -> [AVCaptureSession.Preset] {
     var wanted: [AVCaptureSession.Preset] = []
     // Photos and recordings come from the same frames: a larger analysis raises them with it, and
     // `max` keeps its own, which a smaller one would lower.
@@ -158,7 +168,7 @@ final class CaptureCamera {
     default: wanted.append(.hd1920x1080)
     }
     wanted.append(.hd1280x720)
-    return wanted.first(where: session.canSetSessionPreset) ?? .high
+    return wanted
   }
 
   /// A photo has the size of the video unless more is asked for.
@@ -192,8 +202,9 @@ final class CaptureCamera {
       "minZoom": 1.0, "maxZoom": 1.0, "minExposure": 0.0, "maxExposure": 0.0,
     ]
     #if os(iOS)
-      abilities["minZoom"] = Double(device.minAvailableVideoZoomFactor)
-      abilities["maxZoom"] = Double(device.maxAvailableVideoZoomFactor)
+      let mainZoom = CaptureDevices.mainZoom(of: device)
+      abilities["minZoom"] = Double(device.minAvailableVideoZoomFactor / mainZoom)
+      abilities["maxZoom"] = Double(device.maxAvailableVideoZoomFactor / mainZoom)
       abilities["minExposure"] = Double(device.minExposureTargetBias)
       abilities["maxExposure"] = Double(device.maxExposureTargetBias)
     #endif
@@ -229,7 +240,8 @@ final class CaptureCamera {
   private func setZoom(_ zoom: Double, on device: AVCaptureDevice) throws {
     #if os(iOS)
       device.videoZoomFactor = min(
-        max(CGFloat(zoom), device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+        max(CGFloat(zoom) * CaptureDevices.mainZoom(of: device), device.minAvailableVideoZoomFactor),
+        device.maxAvailableVideoZoomFactor)
     #else
       throw CameraError(.unsupported, "A Mac has no zoom.")
     #endif

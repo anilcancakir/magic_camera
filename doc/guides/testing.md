@@ -56,6 +56,7 @@ Each `see` is one analysed frame, and only detectors of that kind hear it. It th
 | `joinTracks(kept, gone)` | Two ids turn out to be one thing |
 | `seeSurface(id, points, confidence:)`, `loseSurface(id)` | A followed surface, `id` as `session.follow` answered |
 | `seeSignals(signals)` | One frame for the `SignalDetector`s, 100 ms after the one before on the fake camera's clock; `age` counts back from it |
+| `seePoints(points, after:)` | One frame for the `FlowDetector`, 33 ms after the one before: places by number. One that is left out is lost |
 | `seeNothing()` | One empty frame for every detector but the signals |
 | `sendFrame(bytes, size:)` | A frame for the `FrameSampler`s |
 | `setStored(codes:, labels:, objects:, issue:)` | What `Camera.read` finds |

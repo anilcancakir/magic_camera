@@ -52,6 +52,7 @@ A detector holds settings only, and a session tells two apart by identity: keep 
 | `ModelDetector` | Your classifier model | `threshold` 0.5, same times as labels |
 | `ObjectDetector` | Things and their places, with your detection model. Not on the web | `threshold` 0.35, `most` 100, `every` 200 ms |
 | `SignalDetector` | Sharpness, brightness, motion, gravity, lens angle. Not on the web | `side` 160, `every` 100 ms |
+| `FlowDetector` | Points of the picture and the phone's turning, for [`CameraTracks`](screen.md#camera-tracks). Not on the web | `every` 33 ms |
 | `FrameSampler` | Nothing: hands you JPEG frames | `every` 1 s, `maxSide` 720, `quality` 70 |
 
 `every` is the shortest time between two analysed frames. A slower device takes longer; frames are dropped, never queued. `state.value.of(detector)` gives `issue`, `isMuted`, `codes`, `label`, `isPresent`, `objects`, `took`, `unit` and `signals`.
@@ -222,6 +223,8 @@ Future<CameraSession> track(Map<int, String> names) async {
 | `bounds` | Where it is in the frame analysed last; for one out of view, where it was seen last |
 | `isConfirmed` | Found `confirmSightings` (3) times over at least `confirmAfter` (1 s), once with `confirmScore` (0.35) or more |
 | `isInView` | Whether it is in the picture |
+| `sightings`, `bestScore` | How often it was found, and the highest score it had |
+| `isFound` | Whether the frame analysed last found it. If not, `bounds` is where it should be |
 
 | Event | When |
 |:------|:-----|

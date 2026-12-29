@@ -7,9 +7,14 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - The screen neither dims nor locks while a camera is live, on Android, iOS, macOS and in a browser with screen wake locks. `CameraSession(keepScreenOn: false)` and `CameraPage(keepScreenOn: false)` leave it to the device. An app that kept its screen on before the camera opened goes on doing so after it closed.
+- `FlowDetector`, on Android, iOS and macOS: follows hundreds of points of the picture 30 times a second and reads how the phone turns. With one in the session `CameraTracks` keeps every frame on its own thing while the camera moves, also when a detection arrives late, and lets frames fade in and out instead of jumping. It asks for no permission, and without it nothing changes.
+- `CameraTracks(shows:)` says which tracks get a frame, and `CameraTrack` tells `sightings`, `bestScore` and `isFound`, so that an app can show a thing before it is confirmed.
+- `FakeCamera.seePoints`.
 
 ### Changed
 
+- `CameraDetector` has a new kind. An app that switches over all of them needs a case for `FlowDetector`.
+- Two ids of one thing are joined more often after the camera comes back: a frame in which a thing meets nothing known no longer speaks against it.
 - iOS: the back camera zooms out to the ultra-wide lens. `CameraAbilities.minZoom` is 0.5 there instead of 1, as on Android, and a pinch in `CameraPage` reaches it. A session still opens at 1 with the main lens. `CameraResolution.max` without video keeps the main lens alone and `minZoom` 1, because the two lenses together do not give its largest photos.
 - iOS: `CameraSignals.lensAngle` is the angle after the system has straightened the picture of a wide lens.
 

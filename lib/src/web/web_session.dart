@@ -155,7 +155,7 @@ class WebSession {
 
   Future<void> _holdScreen() async {
     final bool isHeld = !(_screen?.released ?? true);
-    if (isHeld || _isAskingForScreen) return;
+    if (isHeld || _isAskingForScreen || web.document.hidden) return;
 
     _isAskingForScreen = true;
     try {

@@ -49,10 +49,14 @@ internal enum class DetectorKind(
     // The graphics delegate, which only the switch of this package brings along for certain.
     OBJECTS("org.tensorflow.lite.gpu.GpuDelegate"),
     SIGNALS(null),
+    FLOW(null),
 
     /** No detector of Dart's: [TextReader] reads kept pictures only. */
     TEXT("com.google.mlkit.vision.text.latin.TextRecognizerOptions"),
     ;
+
+    /** Whether it looks at a stored photo too. The others need the frames of a camera. */
+    val readsPhotos: Boolean get() = this != FRAMES && this != SIGNALS && this != FLOW
 
     /** Whether the app was built with the library, which another plugin may also have brought. */
     val isAvailable: Boolean by lazy {
@@ -159,6 +163,7 @@ internal fun readerOf(
         DetectorKind.OBJECTS -> ObjectReader(context, spec.asset!!)
         DetectorKind.FRAMES -> error("Frames are encoded, not read.")
         DetectorKind.SIGNALS -> error("Signals need no reader.")
+        DetectorKind.FLOW -> error("Points are followed, not read.")
         DetectorKind.TEXT -> TextReader()
     }
 

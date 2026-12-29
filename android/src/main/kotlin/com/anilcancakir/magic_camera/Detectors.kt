@@ -63,6 +63,12 @@ internal class Detectors(
     /** Apart from the analysis thread, which every other detector waits for. */
     private val signals: Executor = singleThread("magic_camera signals")
 
+    /** Apart from the signals: a picture takes several milliseconds. */
+    private val flows: Executor = singleThread("magic_camera flow")
+
+    /** The last turning that each detector told, by its key, on the sensor's clock. */
+    private val toldTurnings = HashMap<String, Long>()
+
     /** Apart too: a model takes seconds to load. */
     private val models: Executor = singleThread("magic_camera models")
 
@@ -77,7 +83,7 @@ internal class Detectors(
             specs.filter { spec -> kept.none { it.spec == spec } }.partition { it.kind.isAvailable }
         running = kept + possible.map(::Detector)
         (before - kept.toSet()).forEach { it.close() }
-        senses.use(running.any { it.spec.kind == DetectorKind.SIGNALS })
+        useSenses()
 
         missing.forEach { report.detector(it.key, "missingLibrary") }
         if (isPaused) possible.forEach { report.detector(it.key, "pausedWhileRecording") }
@@ -99,10 +105,17 @@ internal class Detectors(
         val before = running
         running = emptyList()
         before.forEach { it.close() }
-        senses.use(false)
+        useSenses()
         // Its frame is several megabytes, which nothing needs until a camera opens again.
         Pictures.raw.rest()
         main.postDelayed(Pictures.raw::forget, HOLD_LIMIT_MS)
+    }
+
+    /** For what is [running] now. */
+    private fun useSenses() {
+        val following = running.filter { it.spec.kind == DetectorKind.FLOW }.map { it.spec.key }
+        senses.use(gravity = running.any { it.spec.kind == DetectorKind.SIGNALS }, turning = following.isNotEmpty())
+        toldTurnings.keys.retainAll(following.toSet())
     }
 
     override fun analyze(image: ImageProxy) {
@@ -129,6 +142,9 @@ internal class Detectors(
         /** The grey copy of the frame before, on [signals] only. */
         private var previous: List<Grey>? = null
 
+        /** Takes a frame on the analysis thread and follows it on [flows], never both at once. */
+        private val analyser by lazy(::FlowAnalyser)
+
         fun paceAs(next: DetectorSpec) {
             spec = next
             gate.everyMs = next.everyMs
@@ -145,7 +161,9 @@ internal class Detectors(
             // Before the pace, which a frame that finds the raw one held must not count for.
             val isFollowing = spec.follow != null
             if (isFollowing && !Pictures.raw.take()) return
-            if (!gate.enter(SystemClock.elapsedRealtime())) {
+            // Frames arrive unevenly, so half of those 33 ms apart would come too soon for 33 ms.
+            val now = if (spec.kind == DetectorKind.FLOW) image.takenAt().toLong() else SystemClock.elapsedRealtime()
+            if (!gate.enter(now)) {
                 if (isFollowing) Pictures.raw.release()
                 return
             }
@@ -156,6 +174,7 @@ internal class Detectors(
                 DetectorKind.FRAMES -> encode(image, frame)
                 DetectorKind.OBJECTS -> find(image, frame)
                 DetectorKind.SIGNALS -> sense(image, frame)
+                DetectorKind.FLOW -> follow(image, frame)
                 else -> read(image, frame)
             }
         }
@@ -279,6 +298,46 @@ internal class Detectors(
                     }
                 }
             }
+        }
+
+        private fun follow(
+            image: ImageProxy,
+            frame: Shared,
+        ) {
+            val taken = image.takenAt()
+            val area = shared
+            try {
+                val luma = image.planes[0]
+                val crop = image.cropRect
+                analyser.take(
+                    Plane(luma.buffer, luma.rowStride, luma.pixelStride),
+                    PixelBox(crop.left, crop.top, crop.width(), crop.height()),
+                    image.imageInfo.rotationDegrees / 90,
+                )
+            } finally {
+                frame.release()
+            }
+            flows.execute {
+                val found = analyser.follow().within(area)
+                main.post { if (gate.leave()) report.result(resultOf(found, taken)) }
+            }
+        }
+
+        private fun resultOf(
+            found: FlowFound,
+            taken: Double,
+        ): Map<String, Any?> {
+            val turns = senses.turns(toldTurnings[spec.key])
+            turns.last?.let { toldTurnings[spec.key] = it }
+
+            return mapOf(
+                "detector" to spec.key,
+                "at" to taken,
+                "numbers" to found.numbers,
+                "points" to found.points,
+                "turns" to turns.rows,
+                "focal" to senses.focal(),
+            )
         }
 
         @OptIn(ExperimentalGetImage::class)

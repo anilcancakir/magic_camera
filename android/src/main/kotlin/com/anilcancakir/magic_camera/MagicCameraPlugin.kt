@@ -328,7 +328,7 @@ class MagicCameraPlugin :
         call: MethodCall,
         result: MethodChannel.Result,
     ) {
-        val specs = call.detectors.filter { it.kind != DetectorKind.FRAMES && it.kind != DetectorKind.SIGNALS }
+        val specs = call.detectors.filter { it.kind.readsPhotos }
         val path = call.argument<String>("path")
         val bytes = call.argument<ByteArray>("bytes")
         reads.execute {

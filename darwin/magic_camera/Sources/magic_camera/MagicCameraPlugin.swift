@@ -201,7 +201,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     let answer = Self.answer(result)
     let analysers = self.analysers
     let detectors = Self.detectors(in: arguments).filter {
-      $0.kind != .frames && $0.kind != .signals
+      $0.kind != .frames && $0.kind != .signals && $0.kind != .flow
     }
     let path = arguments["path"] as? String
     let bytes = (arguments["bytes"] as? FlutterStandardTypedData)?.data

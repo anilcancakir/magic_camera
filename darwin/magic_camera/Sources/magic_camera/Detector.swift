@@ -5,7 +5,7 @@ import Vision
 /// One detector as Dart describes it.
 struct DetectorSettings: Equatable {
   enum Kind: String {
-    case codes, labels, model, frames, objects, signals
+    case codes, labels, model, frames, objects, signals, flow
   }
 
   let key: String
@@ -50,11 +50,20 @@ enum Finding {
   case frame(JPEGPicture)
   case objects(ObjectsFound)
   case signals(SignalsFound)
+  case flow(FlowFound)
 }
 
 /// Looks at one picture at a time, never on two threads at once.
 protocol Analyser {
   func analyse(_ picture: Picture) throws -> Finding
+
+  /// Called before the first picture that the camera turns another way than the one before.
+  func pictureTurned()
+}
+
+extension Analyser {
+  /// Most look at each picture alone.
+  func pictureTurned() {}
 }
 
 struct AnalyserFactory {
@@ -74,6 +83,8 @@ struct AnalyserFactory {
       return FrameAnalyser(maxSide: settings.maxSide, quality: settings.quality ?? 80)
     case .signals:
       return SignalAnalyser(side: settings.maxSide ?? 160)
+    case .flow:
+      return FlowAnalyser()
     case .objects:
       // It tries each unit with a picture itself.
       let source = try self.source(of: settings)
@@ -262,6 +273,9 @@ final class RunningDetector {
   private var analyser: Analyser?
   private var hasIssue = false
 
+  /// The turn of the last picture, in degrees. Used on the detector's queue.
+  private var lastAngle: Int?
+
   /// Called on the detector's own queue, for every frame it analysed, with when the camera took
   /// it in seconds.
   private let onFinding: (RunningDetector, Finding, TimeInterval) -> Void
@@ -297,9 +311,10 @@ final class RunningDetector {
     gate.every = next.every
   }
 
-  /// Takes the frame, or drops it, and answers which. `time` is in seconds.
+  /// Takes the frame, or drops it, and answers which. `time` is in seconds, `angle` the degrees that
+  /// the camera turned the frame by.
   @discardableResult
-  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) -> Bool {
+  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval, angle: Int = 0) -> Bool {
     // One that follows waits until Dart has answered for the frame before. That comes first, so
     // that a frame it cannot take does not count for its interval.
     let follows = made.follow != nil
@@ -312,16 +327,18 @@ final class RunningDetector {
     let offered = OfferedFrame(buffer)
     queue.async {
       defer { self.gate.leave() }
-      autoreleasepool { self.analyse(offered, at: time) }
+      autoreleasepool { self.analyse(offered, at: time, angle: angle) }
     }
     return true
   }
 
-  private func analyse(_ offered: OfferedFrame, at time: TimeInterval) {
+  private func analyse(_ offered: OfferedFrame, at time: TimeInterval, angle: Int) {
     var isHeld = false
     defer { if made.follow != nil && !isHeld { RawFrame.shared.release() } }
     guard let analyser = analyser else { return }
     let issue = made.issue
+    if angle != lastAngle { analyser.pictureTurned() }
+    lastAngle = angle
 
     do {
       let buffer: CVPixelBuffer

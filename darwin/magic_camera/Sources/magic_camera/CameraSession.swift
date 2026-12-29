@@ -71,6 +71,7 @@ final class CameraSession {
   private let camera = CaptureCamera()
   private let pipeline = FramePipeline()
   private let texture = PictureTexture()
+  private let screen = ScreenHold()
 
   private var phase = Phase.opening
   private var textureId: Int64 = 0
@@ -213,6 +214,7 @@ final class CameraSession {
     }
 
     phase = .live
+    if settings.keepScreenOn { screen.keepOn() }
     openAnswer?(.success(picture.merging(opened) { $1 }))
     openAnswer = nil
     for issue in earlyIssues { report("detector", issue) }
@@ -297,6 +299,7 @@ final class CameraSession {
 
   private func shutDown(then: @escaping () -> Void) {
     phase = .closed
+    screen.letGo()
     interruptions = nil
     heatNotices = nil
     rotation = nil

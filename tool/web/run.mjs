@@ -127,13 +127,26 @@ class Page {
     return this.ask('start');
   }
 
+  /// Nobody waits for the browser's answer about the screen.
+  async keepsScreenOn(when) {
+    const isKept = await this.chrome
+      .until('spy.leftovers().screens === 1', 3000)
+      .catch(() => false);
+    this.check(`the screen is kept on ${when}`, isKept, await this.js('spy.leftovers()'));
+  }
+
+  /// As the browser does by itself when the page is hidden.
+  loseScreen() {
+    return this.js('Promise.all(spy.screens.map((screen) => screen.release()))');
+  }
+
   look(bytes, points = []) {
     return this.js(`spy.look(${JSON.stringify(bytes)}, ${JSON.stringify(points)})`);
   }
 
   /// After the camera is off nothing may be left, however it went off.
   async nothingLeft(when) {
-    const nothing = JSON.stringify({ tracks: 0, workers: 0, bitmaps: 0 });
+    const nothing = JSON.stringify({ tracks: 0, workers: 0, bitmaps: 0, screens: 0 });
     const end = Date.now() + 3000;
     let left;
     do {
@@ -176,6 +189,10 @@ async function codes(page, { isBrowsers }) {
   const detect = { codes: isBrowsers ? ['qr', 'ean13'] : null };
   const state = await page.open({ detect });
   page.check('the camera has an id', state.cameraId !== '', state);
+  await page.keepsScreenOn('from the start');
+  await page.loseScreen();
+  await page.js("document.dispatchEvent(new Event('visibilitychange'))");
+  await page.keepsScreenOn('after the page was hidden');
   page.equal('says what this camera cannot do', state.abilities, {
     torch: false, zoom: false, exposure: false, focus: false, video: true,
   });
@@ -205,12 +222,14 @@ async function codes(page, { isBrowsers }) {
     page.check('fetched zxing', page.requested('zxing_reader.wasm').length > 0);
   }
 
+  await page.loseScreen();
   for (const type of ['mousePressed', 'mouseReleased']) {
     await page.chrome.send('Input.dispatchMouseEvent', {
       type, x: 320, y: 180, button: 'left', clickCount: 1,
     });
   }
   page.equal('a tap goes through the preview', await page.ask('taps'), 1);
+  await page.keepsScreenOn('from a tap, when the browser had refused');
 
   // Photos. The view has half the size of the picture.
   const photo = await page.ask('photo');

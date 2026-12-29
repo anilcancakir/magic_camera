@@ -525,6 +525,26 @@ void main() {
       camera.assertClosed();
     });
 
+    testWidgets('of the page leaves the screen to the device when asked', (
+      WidgetTester tester,
+    ) async {
+      late CameraSession session;
+      await show(
+        tester,
+        CameraPage(
+          keepScreenOn: false,
+          builder: (BuildContext context, CameraPageScope page) {
+            session = page.session;
+
+            return const SizedBox.expand();
+          },
+        ),
+      );
+
+      expect(session.keepScreenOn, isFalse);
+      await leave(tester);
+    });
+
     testWidgets('of the page makes way for one of the app', (
       WidgetTester tester,
     ) async {

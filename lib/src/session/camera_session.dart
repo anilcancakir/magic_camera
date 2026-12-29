@@ -53,6 +53,9 @@ class CameraSession {
   /// - [analysis] is the size of the frames that are analysed and that the
   ///   pictures of tracks are cut from. A larger one costs time and memory on
   ///   every frame.
+  /// - [keepScreenOn] keeps the screen from dimming and locking while the
+  ///   camera is live. A person who films or looks for a code does not touch
+  ///   it.
   /// - [prepareText] has the text recogniser made ready when a session with an
   ///   `ObjectDetector(follow: true)` starts, so that the first [readText] does
   ///   not wait for it.
@@ -74,6 +77,7 @@ class CameraSession {
     this.slowWhenHot = true,
     this.analysis = CameraAnalysis.standard,
     this.prepareText = false,
+    this.keepScreenOn = true,
   }) {
     _useDetectors(detect);
     _state = _StateNotifier(_snapshot());
@@ -86,6 +90,7 @@ class CameraSession {
   final bool slowWhenHot;
   final CameraAnalysis analysis;
   final bool prepareText;
+  final bool keepScreenOn;
 
   late final TrackViews _kept = TrackViews(
     () => (_hub ?? CameraHub.current).platform,
@@ -338,6 +343,7 @@ class CameraSession {
         prepareText:
             prepareText &&
             _runners.any((DetectorRunner runner) => runner.follower != null),
+        keepScreenOn: keepScreenOn,
       ),
     );
   }

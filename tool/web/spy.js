@@ -6,6 +6,7 @@ window.spy = {
   videos: [],
   workers: [],
   bitmaps: [],
+  screens: [],
   codeTimes: [],
   frameTimes: [],
   answerAfter: 0,
@@ -19,6 +20,13 @@ window.spy = {
     spy.tracks.push(...stream.getTracks());
     await new Promise((done) => setTimeout(done, spy.answerAfter));
     return stream;
+  };
+
+  const { request } = WakeLock.prototype;
+  WakeLock.prototype.request = async function (type) {
+    const screen = await request.call(this, type);
+    spy.screens.push(screen);
+    return screen;
   };
 
   const { play } = HTMLMediaElement.prototype;
@@ -86,6 +94,7 @@ spy.leftovers = () => ({
   tracks: spy.tracks.filter((track) => track.readyState !== 'ended').length,
   workers: spy.workers.filter((worker) => worker.isRunning).length,
   bitmaps: spy.bitmaps.filter((bitmap) => bitmap.width > 0).length,
+  screens: spy.screens.filter((screen) => !screen.released).length,
 });
 
 /// Size and colours of a picture. `points` are x and y in turn, from 0 to 1.

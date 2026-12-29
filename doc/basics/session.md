@@ -41,7 +41,7 @@ A session shows nothing by itself: put a `CameraView` over it, see [Screen](scre
 
 | Member | Returns | Meaning |
 |:-------|:--------|:--------|
-| `CameraSession({detect, lens, cameraId, resolution, video, audio, autoCapture, cropWindow, followLifecycle, slowWhenHot, analysis, prepareText})` | `CameraSession` | Nothing opens yet. |
+| `CameraSession({detect, lens, cameraId, resolution, video, audio, autoCapture, cropWindow, followLifecycle, slowWhenHot, analysis, prepareText, keepScreenOn})` | `CameraSession` | Nothing opens yet. |
 | `start()`, `stop()`, `dispose()` | `Future<void>` | Opens, closes, closes for good. |
 | `state` | `ValueListenable<CameraState>` | How it stands now. |
 | `events` | `Stream<CameraEvent>` | Everything that happens, repeats included. |
@@ -53,7 +53,12 @@ A session shows nothing by itself: put a `CameraView` over it, see [Screen](scre
 | `cutOut`, `regions`, `readText`, `release` | | Of a track, see [Pictures and Text](detectors.md#pictures-and-text). |
 | `Camera.isSupported`, `Camera.cameras()`, `Camera.permission(...)`, `Camera.read(...)`, `Camera.open(...)` | | The facade. |
 
-Defaults: `lens` is `CameraLens.back`, `resolution` is `CameraResolution.high`, `video` and `audio` are false, `followLifecycle` is true. `cameraId` wins over `lens`; a device without that side uses the camera it has.
+Defaults: `lens` is `CameraLens.back`, `resolution` is `CameraResolution.high`, `video` and `audio` are false, `followLifecycle` and `keepScreenOn` are true. `cameraId` wins over `lens`; a device without that side uses the camera it has.
+
+While the camera is live the screen neither dims nor locks, because a person who films or looks for a code does not touch it. It goes back to normal when the session stops or is interrupted. Pass `keepScreenOn: false` to leave it to the device.
+
+- iOS has one switch for the whole app, `isIdleTimerDisabled`. An app that turns it while the camera is live decides for the camera as well.
+- A browser may refuse, as on a low battery or before the person touched the page. The session asks again at the next touch and when a hidden page returns. A browser without screen wake locks dims as always.
 
 <a name="opening"></a>
 ## Opening

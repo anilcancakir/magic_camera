@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- The screen neither dims nor locks while a camera is live, on Android, iOS, macOS and in a browser with screen wake locks. `CameraSession(keepScreenOn: false)` and `CameraPage(keepScreenOn: false)` leave it to the device. An app that kept its screen on before the camera opened goes on doing so after it closed.
+
 ## [1.1.0] - 2026-12-29
 
 ### Added

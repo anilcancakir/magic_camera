@@ -11,6 +11,8 @@ struct CameraSettings {
   /// The size of the frames that are analysed, which are the ones that are shown and recorded.
   let analysis: String
 
+  let keepScreenOn: Bool
+
   init(_ map: [String: Any]) {
     cameraId = map["cameraId"] as? String
     lens = map["lens"] as! String
@@ -18,6 +20,7 @@ struct CameraSettings {
     video = map["video"] as! Bool
     audio = map["audio"] as! Bool
     analysis = map["analysis"] as! String
+    keepScreenOn = map["keepScreenOn"] as! Bool
   }
 }
 

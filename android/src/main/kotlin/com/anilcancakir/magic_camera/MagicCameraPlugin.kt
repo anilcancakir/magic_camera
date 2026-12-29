@@ -65,6 +65,12 @@ class MagicCameraPlugin :
     private val pins = singleThread("magic_camera pins")
 
     private var activity: Activity? = null
+        set(value) {
+            field = value
+            screen.window = value?.window
+        }
+
+    private val screen = ScreenHold()
 
     private var current: CameraSession? = null
 
@@ -93,6 +99,7 @@ class MagicCameraPlugin :
         waiting = null
         val session = current ?: closing
         current = null
+        screen.letGo()
         session?.endNow()
     }
 
@@ -203,6 +210,7 @@ class MagicCameraPlugin :
                 detectors = call.detectors,
                 hasVideo = call.argument("video")!!,
                 analysis = Analysis.valueOf(call.argument<String>("analysis")!!.uppercase()),
+                keepsScreenOn = call.argument("keepScreenOn")!!,
             )
         val opening = Waiting(request, result)
         if (call.argument<Boolean>("prepareText")!! && request.detectors.any { it.follow != null }) prepareText()
@@ -236,10 +244,24 @@ class MagicCameraPlugin :
                 method,
                 arguments,
                 ->
-                if (current === session) channel.invokeMethod(method, arguments)
+                if (current === session) {
+                    if (method == "interrupted") screen.letGo()
+                    channel.invokeMethod(method, arguments)
+                }
             }
         current = session
-        session.open(result)
+        session.open(if (opening.request.keepsScreenOn) keepingScreenOn(session, result) else result)
+    }
+
+    /** [result], which also keeps the screen on once [session] is live. */
+    private fun keepingScreenOn(
+        session: CameraSession,
+        result: MethodChannel.Result,
+    ) = object : MethodChannel.Result by result {
+        override fun success(answer: Any?) {
+            if (current === session) screen.keepOn()
+            result.success(answer)
+        }
     }
 
     /** Closes the camera, or gives up opening it, and calls [then] once it is free. */
@@ -257,6 +279,7 @@ class MagicCameraPlugin :
         val session = current ?: closing ?: return then()
         current = null
         closing = session
+        screen.letGo()
         session.end {
             if (closing === session) closing = null
             then()

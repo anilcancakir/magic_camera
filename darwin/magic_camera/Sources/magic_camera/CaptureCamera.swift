@@ -115,7 +115,8 @@ final class CaptureCamera {
       }
       #if os(iOS)
         // By itself the system takes the ultra-wide lens for something near or dark, and enlarges
-        // its picture. The lens changes with the zoom only, so that 1 is always the main one.
+        // its picture. The lens changes with the zoom only, so that 1 is the main one, half a second
+        // after the change at the latest on an iPhone 11.
         if device.primaryConstituentDeviceSwitchingBehavior != .unsupported {
           device.fallbackPrimaryConstituentDevices = []
           device.setPrimaryConstituentDeviceSwitchingBehavior(

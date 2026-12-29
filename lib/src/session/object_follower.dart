@@ -214,6 +214,9 @@ class ObjectFollower {
               ),
               isConfirmed: track.isConfirmed,
               isInView: track.isInView,
+              sightings: track.sightings,
+              bestScore: track.bestScore,
+              isFound: track.found != null,
             ),
       ]..sort((a, b) => a.id.compareTo(b.id)),
       <(int, int)>[for (final Join one in joins) (one.kept, one.gone)],
@@ -268,6 +271,9 @@ class ObjectFollower {
             object: track.object,
             bounds: track.bounds,
             isInView: false,
+            sightings: track.sightings,
+            bestScore: track.bestScore,
+            isFound: false,
           ),
     ]);
 

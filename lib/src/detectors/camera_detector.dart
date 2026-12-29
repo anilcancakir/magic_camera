@@ -437,6 +437,23 @@ class SignalDetector extends CameraDetector {
         );
 }
 
+/// Follows hundreds of points of the picture from frame to frame, and how the
+/// phone turns, so that `CameraTracks` keeps what it draws on the things while
+/// the camera moves and between two frames of the `ObjectDetector`.
+///
+/// Its reports are for that only: the session tells no event of them, and the
+/// state does not notify its listeners. A session needs one at most.
+class FlowDetector extends CameraDetector {
+  const FlowDetector({super.every = const Duration(milliseconds: 33)});
+
+  @internal
+  @override
+  DetectorRequest? request(String key) =>
+      _here(apple: true, android: true) == null
+      ? null
+      : DetectorRequest(key: key, kind: DetectorKind.flow, every: every);
+}
+
 /// Hands frames to the app as JPEG, on the event stream of the session. Without
 /// one no picture data reaches Dart while the camera runs.
 class FrameSampler extends CameraDetector {

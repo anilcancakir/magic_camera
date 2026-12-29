@@ -89,6 +89,12 @@ class Track {
   /// that one did not find it.
   int? get found => _found;
 
+  /// How often it was found with a score that a new one may begin on.
+  int get sightings => _sightings;
+
+  /// The highest score it was found with.
+  double get bestScore => _best;
+
   late TrackBox _shown;
   late Detection _detection;
   int? _found;

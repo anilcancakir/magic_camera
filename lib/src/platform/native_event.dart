@@ -5,6 +5,7 @@ import 'package:magic/magic.dart' show MagicFile;
 
 import '../detectors/camera_result.dart';
 import '../session/camera_phase.dart';
+import '../tracking/steady.dart';
 
 /// What a platform reports by itself. [id] is the opening it is about, as the
 /// session that opened it named it.
@@ -50,6 +51,7 @@ class NativeReading {
     this.took,
     this.unit,
     this.signals,
+    this.points,
     this.issue,
     this.at,
     this.link,
@@ -70,6 +72,9 @@ class NativeReading {
   final ProcessingUnit? unit;
 
   final CameraSignals? signals;
+
+  /// What a `FlowDetector` followed.
+  final PictureReport? points;
 
   /// When the camera took the frame, on the camera's own clock.
   final Duration? at;

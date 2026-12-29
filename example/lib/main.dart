@@ -430,6 +430,7 @@ String _name(CameraDetector detector) => switch (detector) {
   FrameSampler() => 'Frames',
   ObjectDetector() => 'Objects',
   SignalDetector() => 'Signals',
+  FlowDetector() => 'Points',
 };
 
 /// A detector that cannot run says why; that is not the same as seeing nothing.

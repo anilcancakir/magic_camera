@@ -11,6 +11,7 @@ import '../detectors/camera_result.dart';
 import '../platform/camera_platform.dart';
 import '../platform/native_event.dart';
 import '../session/camera_phase.dart';
+import '../tracking/steady.dart';
 
 /// The camera of a test, from `Camera.fake()`.
 ///
@@ -131,7 +132,7 @@ class FakeCamera {
 
   /// One frame for the `ObjectDetector`s, whose model ran for [took] on
   /// [unit]. An object with an empty label is named by the detector. [age] is
-  /// how long before the last [seeSignals] the frame was taken.
+  /// how long before the last [seeSignals] or [seePoints] the frame was taken.
   void seeObjects(
     List<CameraObject> objects, {
     Duration took = const Duration(milliseconds: 20),
@@ -150,6 +151,17 @@ class FakeCamera {
   void seeSignals(CameraSignals signals) {
     _platform.clock += const Duration(milliseconds: 100);
     _platform.see(DetectorKind.signals, signals: signals);
+  }
+
+  /// One frame for the `FlowDetector`s, taken [after] the one before: where
+  /// each point is in the upright picture, from 0 to 1, by its number. A point
+  /// that is followed keeps its number, and one that is left out is lost.
+  void seePoints(
+    Map<int, Offset> points, {
+    Duration after = const Duration(milliseconds: 33),
+  }) {
+    _platform.clock += after;
+    _platform.see(DetectorKind.flow, points: points);
   }
 
   /// One frame for the `ObjectDetector`s that follow, with the tracks in view:
@@ -175,7 +187,8 @@ class FakeCamera {
   /// A surface that was seen is not found any more.
   void loseSurface(int surface) => _platform.seeSurface(surface, null, 0);
 
-  /// One frame with nothing in it, for every detector but the signals.
+  /// One frame with nothing in it, for every detector but the signals and the
+  /// points.
   void seeNothing() {
     seeCodes(const <CameraCode>[]);
     seeLabels(const <String, double>{});
@@ -298,7 +311,8 @@ class _FakePlatform implements CameraPlatform {
 
   List<DetectorRequest> _detectors = const <DetectorRequest>[];
 
-  /// The camera's clock, which [FakeCamera.seeSignals] moves.
+  /// The camera's clock, which [FakeCamera.seeSignals] and
+  /// [FakeCamera.seePoints] move.
   Duration clock = Duration.zero;
 
   final Map<int, Uint8List> trackPictures = <int, Uint8List>{};
@@ -365,6 +379,7 @@ class _FakePlatform implements CameraPlatform {
     Duration? took,
     ProcessingUnit? unit,
     CameraSignals? signals,
+    Map<int, Offset>? points,
     Duration age = Duration.zero,
   }) {
     for (final String key in _keysOf(kind)) {
@@ -379,6 +394,20 @@ class _FakePlatform implements CameraPlatform {
             took: took,
             unit: unit,
             signals: signals,
+            points: points == null
+                ? null
+                : PictureReport(
+                    at: clock,
+                    numbers: points.keys.toList(),
+                    points: <double>[
+                      for (final Offset point in points.values) ...<double>[
+                        point.dx,
+                        point.dy,
+                      ],
+                    ],
+                    turns: const <double>[],
+                    focal: null,
+                  ),
             at: clock - age,
           ),
         ),
@@ -403,6 +432,8 @@ class _FakePlatform implements CameraPlatform {
         object: track.object,
         bounds: track.bounds,
         isInView: false,
+        sightings: track.sightings,
+        isFound: false,
       );
     }
     for (final MapEntry<int, Rect> box in boxes.entries) {
@@ -416,6 +447,7 @@ class _FakePlatform implements CameraPlatform {
         ),
         bounds: box.value,
         isConfirmed: !unconfirmed.contains(box.key),
+        sightings: (_tracks[box.key]?.sightings ?? 0) + 1,
       );
     }
     _playTracks(age);
@@ -432,6 +464,7 @@ class _FakePlatform implements CameraPlatform {
         id: kept,
         object: left.object,
         bounds: left.bounds,
+        sightings: stays.sightings + left.sightings,
       );
     }
     _playTracks(Duration.zero, joins: <(int, int)>[(kept, gone)]);

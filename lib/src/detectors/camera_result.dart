@@ -109,6 +109,9 @@ class CameraTrack {
     required this.bounds,
     this.isConfirmed = true,
     this.isInView = true,
+    this.sightings = 1,
+    this.bestScore = 1,
+    this.isFound = true,
   });
 
   /// Stays while the thing is followed, and is not used twice in a session.
@@ -126,6 +129,16 @@ class CameraTrack {
 
   final bool isInView;
 
+  /// How often the detector found it, with a score from 0.2 on.
+  final int sightings;
+
+  /// The highest score it was found with, from 0 to 1.
+  final double bestScore;
+
+  /// Whether the detector found it in the frame analysed last. Where it did
+  /// not, [bounds] is a guess from what lies around it.
+  final bool isFound;
+
   @override
   bool operator ==(Object other) =>
       other is CameraTrack &&
@@ -133,10 +146,22 @@ class CameraTrack {
       other.object == object &&
       other.bounds == bounds &&
       other.isConfirmed == isConfirmed &&
-      other.isInView == isInView;
+      other.isInView == isInView &&
+      other.sightings == sightings &&
+      other.bestScore == bestScore &&
+      other.isFound == isFound;
 
   @override
-  int get hashCode => Object.hash(id, object, bounds, isConfirmed, isInView);
+  int get hashCode => Object.hash(
+    id,
+    object,
+    bounds,
+    isConfirmed,
+    isInView,
+    sightings,
+    bestScore,
+    isFound,
+  );
 
   @override
   String toString() =>

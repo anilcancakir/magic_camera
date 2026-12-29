@@ -11,6 +11,7 @@ import '../camera_failure.dart';
 import '../camera_picture.dart';
 import '../detectors/camera_result.dart';
 import '../session/camera_phase.dart';
+import '../tracking/steady.dart';
 import 'camera_platform.dart';
 import 'native_event.dart';
 
@@ -401,6 +402,7 @@ class ChannelCameraPlatform implements CameraPlatform {
       final String unit => ProcessingUnit.values.byName(unit),
     },
     signals: report.containsKey('sharpness') ? _signals(report) : null,
+    points: report.containsKey('numbers') ? _points(report) : null,
     issue: _issue(report),
     at: switch (report['at'] as num?) {
       null => null,
@@ -490,6 +492,17 @@ class ChannelCameraPlatform implements CameraPlatform {
       frames: report['frames']! as int,
     );
   }
+
+  static PictureReport _points(Map<Object?, Object?> report) => PictureReport(
+    at: _milliseconds(report['at']! as num),
+    numbers: report['numbers']! as Int32List,
+    points: report['points']! as Float32List,
+    turns: report['turns']! as Float64List,
+    focal: switch (report['focal'] as List<Object?>?) {
+      null => null,
+      final List<Object?> focal => (x: _double(focal[0]), y: _double(focal[1])),
+    },
+  );
 
   static DetectorIssue? _issue(Map<Object?, Object?> report) =>
       switch (report['reason'] as String?) {

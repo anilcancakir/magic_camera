@@ -47,15 +47,17 @@ abstract final class Camera {
   /// and no permission, and disturbs no session.
   ///
   /// Thresholds count, and times and windows do not. Throws an [ArgumentError]
-  /// for a [FrameSampler] or a [SignalDetector], and a [CameraException] where
-  /// [isSupported] is false or the file is no picture.
+  /// for a [FrameSampler], a [SignalDetector] or a [FlowDetector], and a
+  /// [CameraException] where [isSupported] is false or the file is no picture.
   static Future<CameraReading> read(
     MagicFile file, {
     required List<CameraDetector> detect,
   }) async {
     if (detect.any(
       (CameraDetector detector) =>
-          detector is FrameSampler || detector is SignalDetector,
+          detector is FrameSampler ||
+          detector is SignalDetector ||
+          detector is FlowDetector,
     )) {
       throw ArgumentError.value(detect, 'detect', 'A photo has no frames');
     }
@@ -95,7 +97,9 @@ abstract final class Camera {
             took: reading.took,
             unit: reading.unit,
           ),
-          FrameSampler() || SignalDetector() => const DetectorStatus(),
+          FrameSampler() ||
+          SignalDetector() ||
+          FlowDetector() => const DetectorStatus(),
         },
     });
   }

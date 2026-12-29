@@ -255,7 +255,7 @@ class CaptureRequest {
 }
 
 /// The kinds of detector, one for each detector class.
-enum DetectorKind { codes, labels, model, frames, objects, signals }
+enum DetectorKind { codes, labels, model, frames, objects, signals, flow }
 
 class DetectorRequest {
   const DetectorRequest({

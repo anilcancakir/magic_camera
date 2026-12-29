@@ -116,6 +116,7 @@ class OpenRequest {
     this.audio = false,
     this.analysis = CameraAnalysis.standard,
     this.prepareText = false,
+    this.keepScreenOn = true,
   });
 
   final int id;
@@ -136,6 +137,9 @@ class OpenRequest {
 
   /// Whether the text recogniser is to be ready before it is asked.
   final bool prepareText;
+
+  /// Whether the screen neither dims nor locks while the camera is live.
+  final bool keepScreenOn;
 }
 
 /// Cut the [area] of the kept picture [from] as the picture [as], with no side

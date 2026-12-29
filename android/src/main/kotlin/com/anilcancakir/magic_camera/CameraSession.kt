@@ -110,6 +110,7 @@ internal class OpenRequest(
     val detectors: List<DetectorSpec>,
     val hasVideo: Boolean,
     val analysis: Analysis,
+    val keepsScreenOn: Boolean,
 )
 
 /**

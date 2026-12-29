@@ -56,6 +56,22 @@ void main() {
     await session.dispose();
   });
 
+  testWidgets('the screen stays on unless the session says otherwise', (
+    WidgetTester tester,
+  ) async {
+    final CameraSession filming = CameraSession(
+      detect: <CameraDetector>[codes],
+    );
+    await filming.start();
+    expect(native.lastOf('open')['keepScreenOn'], isTrue);
+    await filming.dispose();
+
+    final CameraSession mirror = CameraSession(keepScreenOn: false);
+    await mirror.start();
+    expect(native.lastOf('open')['keepScreenOn'], isFalse);
+    await mirror.dispose();
+  });
+
   testWidgets('a focus lock outlives a new focus point', (
     WidgetTester tester,
   ) async {

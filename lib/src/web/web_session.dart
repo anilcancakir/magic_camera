@@ -62,6 +62,7 @@ class WebSession {
   final Map<String, RunningDetector> _detectors = <String, RunningDetector>{};
   Size _size = Size.zero;
   Timer? _muted;
+  web.WakeLockSentinel? _screen;
   bool _isLive = false;
   bool _isInterrupted = false;
   bool _isCapturing = false;
@@ -120,6 +121,7 @@ class WebSession {
     _size = _videoSize;
     _controls = WebControls(_camera);
     setDetectors(_request.detectors);
+    if (_request.keepScreenOn) unawaited(_holdScreen());
 
     return CameraPicture(
       size: _size,
@@ -127,6 +129,21 @@ class WebSession {
       lens: lensOf(_facingModeOf(_camera), _camera.label),
       abilities: _controls.abilities,
     );
+  }
+
+  /// Keeps the screen on until the end. A browser without the ability, and one
+  /// that says no, as on a low battery, dims it as always.
+  Future<void> _holdScreen() async {
+    if (!has(web.window.navigator, 'wakeLock')) return;
+
+    final web.WakeLockSentinel screen;
+    try {
+      screen = await settled(web.window.navigator.wakeLock.request('screen'));
+    } on BrowserError {
+      return;
+    }
+
+    _hasEnded ? screen.release() : _screen = screen;
   }
 
   static String _idOf(web.MediaStreamTrack camera) {
@@ -253,6 +270,7 @@ class WebSession {
     _recording?.limit?.cancel();
     setDetectors(const <DetectorRequest>[]);
     _tracks.toList().forEach(_giveBack);
+    _screen?.release();
     _video.srcObject = null;
     _end.completeError(reason);
   }

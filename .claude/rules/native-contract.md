@@ -19,7 +19,7 @@ Coordinates: normalised 0..1, origin top left, in the upright, unmirrored pictur
 | `cameras` | none | list of `{id, name, lens: front/back/external}`; asks no permission |
 | `device` | none | `{model, system, battery?}`, battery 0..1; asks no permission |
 | `permission` | `{kind: camera/microphone, ask: bool}` | `granted`, `denied`, `undetermined` |
-| `open` | `{id, cameraId?, lens, resolution: medium/high/max, detectors: [detector], video: bool, audio: bool, analysis: standard/fullHd/ultraHd, prepareText: bool}` | `picture`, once the first frame is there. Asks for the camera permission itself. Closes an open session first. `video` announces that recording may follow |
+| `open` | `{id, cameraId?, lens, resolution: medium/high/max, detectors: [detector], video: bool, audio: bool, analysis: standard/fullHd/ultraHd, prepareText: bool, keepScreenOn: bool}` | `picture`, once the first frame is there. Asks for the camera permission itself. Closes an open session first. `video` announces that recording may follow |
 | `close` | `{id}` | null, also for an id that is not current; the answer comes when the camera is released |
 | `setDetectors` | `{id, detectors: [detector]}` | null; no restart; unchanged keys keep running |
 | `pin` | `{id, follow, frames: [int]}` | null; the frame memory `follow` keeps these frames and links every new one to them, until its next `pin`. Needs no session |

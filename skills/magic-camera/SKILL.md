@@ -30,7 +30,7 @@ Requires Dart >=3.13, Flutter >=3.47, Android API 24, iOS 15.0, macOS 12.0. Impo
 2. Read `state.value.phase` after `start`: it throws nothing for a refusal or a missing camera, the phase says `CameraDenied` or `CameraUnavailable`. Do not poll after a refusal: a session that follows the lifecycle opens by itself when the person returns from the settings with the camera allowed, and the default page offers `CameraTexts.retry`.
 3. Ask `state.value.abilities` before a control. A control without the ability throws `CameraException(unsupported)`, one without a live picture a `StateError`.
 4. Keep detectors in fields. A session tells them apart by identity, so a new object in `build` has no status.
-5. Show `state.value.of(detector).issue`. An empty result under an issue is not "nothing there".
+5. Show `state.value.of(detector).issue`. An empty result under an issue is not "nothing there". The screen stays on while the camera is live, so add no wake lock of your own; `CameraSession(keepScreenOn: false)` leaves it to the device.
 6. Do not lock a shutter on a detector; small or badly lit food is often missed, and the call never waits for one.
 7. Sound is off by default and can be turned on for video (`audio: true` on the session or `startRecording(audio: true)`). Then add `RECORD_AUDIO`, the microphone string and the macOS audio entitlement yourself, and call `Camera.permission(kind: CameraPermissionKind.microphone, ask: true)` first: on Android `startRecording` does not ask. Without sound, add none of these.
 8. A photo or video is a `MagicFile` in the cache directory; copy what you keep. On the web it has no `path`, read its bytes.

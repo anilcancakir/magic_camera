@@ -108,6 +108,7 @@ class ChannelCameraPlatform implements CameraPlatform {
         'audio': request.audio,
         'analysis': request.analysis.name,
         'prepareText': request.prepareText,
+        'keepScreenOn': request.keepScreenOn,
       },
     ))!;
     final Map<Object?, Object?> abilities =

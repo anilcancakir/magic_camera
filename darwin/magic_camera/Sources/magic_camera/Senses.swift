@@ -42,8 +42,13 @@ enum Senses {
   /// The angle across the upright picture of `size`, null on a Mac, which does not tell it.
   static func lensAngle(of device: AVCaptureDevice, picture size: CGSize) -> Double? {
     #if os(iOS)
+      // Straightening the lines of a wide lens cuts the edges off.
+      let format = device.activeFormat
+      let angle =
+        device.isGeometricDistortionCorrectionEnabled
+        ? format.geometricDistortionCorrectedVideoFieldOfView : format.videoFieldOfView
       return angleAcross(
-        Double(device.activeFormat.videoFieldOfView), zoom: Double(device.videoZoomFactor),
+        Double(angle), zoom: Double(device.videoZoomFactor),
         width: Double(size.width), height: Double(size.height))
     #else
       return nil

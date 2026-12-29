@@ -136,7 +136,7 @@ Future<void> adjust(CameraSession session, Offset tapped) async {
 }
 ```
 
-`setZoom` and `setExposure` cut the value to the camera's range. `focusOn` takes a point of the view in logical pixels and needs a `CameraView`. `switchCamera` picks the other side, or the next camera where there is none, and throws a `StateError` during a recording.
+`setZoom` and `setExposure` cut the value to the camera's range. A zoom of 1 is the main lens; under 1, down to `minZoom`, is the ultra-wide one where the phone has it, which shows more and everything in it smaller. `focusOn` takes a point of the view in logical pixels and needs a `CameraView`. `switchCamera` picks the other side, or the next camera where there is none, and throws a `StateError` during a recording.
 
 <a name="photos"></a>
 ## Photos

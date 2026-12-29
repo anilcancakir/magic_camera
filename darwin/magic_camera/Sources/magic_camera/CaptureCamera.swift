@@ -117,6 +117,7 @@ final class CaptureCamera {
         // By itself the system takes the ultra-wide lens for something near or dark, and enlarges
         // its picture. The lens changes with the zoom only, so that 1 is always the main one.
         if device.primaryConstituentDeviceSwitchingBehavior != .unsupported {
+          device.fallbackPrimaryConstituentDevices = []
           device.setPrimaryConstituentDeviceSwitchingBehavior(
             .restricted, restrictedSwitchingBehaviorConditions: [])
         }

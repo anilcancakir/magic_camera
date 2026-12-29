@@ -29,23 +29,22 @@ enum CaptureDevices {
       ?? devices.first
   }
 
-  /// The several lenses of this side as one camera, when `main` is the main one of them and an
-  /// ultra-wide one lets it zoom out. `main` itself where the phone has none, or where they do not
-  /// take the largest of `presets` that `main` takes.
+  /// The main and the ultra-wide lens of this side as one camera, which lets `main` zoom out.
+  /// `main` itself where the phone has no such pair, where the pair does not take the largest of
+  /// `presets` that `main` takes, and for the largest photos, which only a lens of its own gives.
+  /// The telephoto lens stays out: it does not focus on something near.
   static func widened(
     _ main: AVCaptureDevice, presets: [AVCaptureSession.Preset]
   ) -> AVCaptureDevice {
     #if os(iOS)
-      guard main.deviceType == .builtInWideAngleCamera,
-        let several = AVCaptureDevice.DiscoverySession(
-          deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera], mediaType: .video,
-          position: main.position
-        ).devices.first,
-        presets.first(where: several.supportsSessionPreset)
+      guard main.deviceType == .builtInWideAngleCamera, !presets.contains(.photo),
+        let pair = AVCaptureDevice.default(
+          .builtInDualWideCamera, for: .video, position: main.position),
+        presets.first(where: pair.supportsSessionPreset)
           == presets.first(where: main.supportsSessionPreset)
       else { return main }
 
-      return several
+      return pair
     #else
       return main
     #endif

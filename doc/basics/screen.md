@@ -42,7 +42,7 @@ Future<MagicFile?> takePhoto(BuildContext context) => Camera.open(context);
 <a name="camera-page"></a>
 ## Camera Page
 
-Without a `session` the page makes one from `detect`, `lens`, `cameraId`, `resolution`, `video`, `audio`, `autoCapture`, `cropWindow` and `followLifecycle`, starts it and disposes it. With your `session` it shows and drives it, and neither starts nor disposes it: call `start` and `dispose` yourself.
+Without a `session` the page makes one from `detect`, `lens`, `cameraId`, `resolution`, `video`, `audio`, `autoCapture`, `cropWindow`, `followLifecycle` and `keepScreenOn`, starts it and disposes it. With your `session` it shows and drives it, and neither starts nor disposes it: call `start` and `dispose` yourself.
 
 ```dart
 import 'package:flutter/widgets.dart';

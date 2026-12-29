@@ -5,7 +5,8 @@
 #endif
 
 /// Keeps the screen from dimming and locking between `keepOn` and `letGo`, both on the main
-/// thread. An app that keeps its screen on itself goes on doing so after `letGo`.
+/// thread. An app that kept its screen on itself before goes on doing so after `letGo`. iOS has
+/// one switch for the whole app, so an app that turns it while the camera is live turns this one.
 final class ScreenHold {
   #if os(iOS)
     private var isHeld = false

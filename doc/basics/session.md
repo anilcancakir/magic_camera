@@ -55,7 +55,10 @@ A session shows nothing by itself: put a `CameraView` over it, see [Screen](scre
 
 Defaults: `lens` is `CameraLens.back`, `resolution` is `CameraResolution.high`, `video` and `audio` are false, `followLifecycle` and `keepScreenOn` are true. `cameraId` wins over `lens`; a device without that side uses the camera it has.
 
-While the camera is live the screen neither dims nor locks, because a person who films or looks for a code does not touch it. It goes back to normal when the session stops or is interrupted. Pass `keepScreenOn: false` to leave it to the device. A browser without screen wake locks, or one that refuses on a low battery, dims as always.
+While the camera is live the screen neither dims nor locks, because a person who films or looks for a code does not touch it. It goes back to normal when the session stops or is interrupted. Pass `keepScreenOn: false` to leave it to the device.
+
+- iOS has one switch for the whole app, `isIdleTimerDisabled`. An app that turns it while the camera is live decides for the camera as well.
+- A browser may refuse, as on a low battery or before the person touched the page. The session asks again at the next touch and when a hidden page returns. A browser without screen wake locks dims as always.
 
 <a name="opening"></a>
 ## Opening

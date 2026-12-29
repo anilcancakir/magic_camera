@@ -54,6 +54,7 @@ class CameraPage extends StatefulWidget {
     this.autoCapture,
     this.cropWindow,
     this.followLifecycle = true,
+    this.keepScreenOn = true,
     this.crop,
     this.maxSide,
     this.quality = 90,
@@ -87,7 +88,7 @@ class CameraPage extends StatefulWidget {
 
   final CameraSession? session;
 
-  /// As in [CameraSession], like the rest up to [followLifecycle].
+  /// As in [CameraSession], like the rest up to [keepScreenOn].
   final List<CameraDetector> detect;
 
   final CameraLens lens;
@@ -98,6 +99,7 @@ class CameraPage extends StatefulWidget {
   final AutoCapture? autoCapture;
   final CameraWindow? cropWindow;
   final bool followLifecycle;
+  final bool keepScreenOn;
 
   /// What the shutter keeps. Null is the session's `cropWindow` when it has
   /// one, else the whole picture.
@@ -209,6 +211,7 @@ class _CameraPageState extends State<CameraPage> {
           autoCapture: widget.autoCapture,
           cropWindow: widget.cropWindow,
           followLifecycle: widget.followLifecycle,
+          keepScreenOn: widget.keepScreenOn,
         );
     _wasPresent = false;
     _events = session.events.listen(_hear);

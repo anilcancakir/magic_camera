@@ -1,17 +1,18 @@
 package com.anilcancakir.magic_camera
 
+import android.view.View
 import android.view.Window
-import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 
 /**
  * Keeps the screen from dimming and locking between [keepOn] and [letGo], on the window that
- * shows the app at that moment. An app that keeps its screen on itself goes on doing so.
+ * shows the app at that moment. It asks through a view: Android adds that up with the flag of
+ * the window, which is the app's own to set and clear at any time.
  */
 internal class ScreenHold {
     private var isWanted = false
 
-    /** The window that has the flag from here. */
-    private var held: Window? = null
+    /** The view that was asked from here. */
+    private var held: View? = null
 
     var window: Window? = null
         set(value) {
@@ -31,15 +32,15 @@ internal class ScreenHold {
     }
 
     private fun set() {
-        val window = window ?: return
-        if (window.attributes.flags and FLAG_KEEP_SCREEN_ON != 0) return
+        val view = window?.decorView ?: return
+        if (view.keepScreenOn) return
 
-        window.addFlags(FLAG_KEEP_SCREEN_ON)
-        held = window
+        view.keepScreenOn = true
+        held = view
     }
 
     private fun clear() {
-        held?.clearFlags(FLAG_KEEP_SCREEN_ON)
+        held?.keepScreenOn = false
         held = null
     }
 }

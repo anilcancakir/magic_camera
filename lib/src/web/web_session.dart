@@ -63,6 +63,9 @@ class WebSession {
   Size _size = Size.zero;
   Timer? _muted;
   web.WakeLockSentinel? _screen;
+  bool _isAskingForScreen = false;
+  final List<StreamSubscription<web.Event>> _screenChances =
+      <StreamSubscription<web.Event>>[];
   bool _isLive = false;
   bool _isInterrupted = false;
   bool _isCapturing = false;
@@ -93,12 +96,16 @@ class WebSession {
   }
 
   Future<CameraPicture> _open() async {
-    // 1. Two questions, so that a refusal says which of them it is about.
+    // 1. Before the camera: Safari says yes only for a few seconds after a tap,
+    // and the person may take longer to allow the camera.
+    if (_request.keepScreenOn) _keepScreenOn();
+
+    // 2. Two questions, so that a refusal says which of them it is about.
     _camera = await _takeCamera();
     _watch(_camera);
     if (_request.audio) _microphone = await _takeMicrophone();
 
-    // 2. The camera is open once it shows something.
+    // 3. The camera is open once it shows something.
     _video
       ..muted = true
       ..playsInline = true
@@ -116,12 +123,11 @@ class WebSession {
     }
     if (_hasEnded) throw _interrupted;
 
-    // 3. From here on it is live.
+    // 4. From here on it is live.
     _isLive = true;
     _size = _videoSize;
     _controls = WebControls(_camera);
     setDetectors(_request.detectors);
-    if (_request.keepScreenOn) unawaited(_holdScreen());
 
     return CameraPicture(
       size: _size,
@@ -131,19 +137,38 @@ class WebSession {
     );
   }
 
-  /// Keeps the screen on until the end. A browser without the ability, and one
-  /// that says no, as on a low battery, dims it as always.
-  Future<void> _holdScreen() async {
+  /// Keeps the screen on until the end, where the browser can.
+  void _keepScreenOn() {
     if (!has(web.window.navigator, 'wakeLock')) return;
 
-    final web.WakeLockSentinel screen;
-    try {
-      screen = await settled(web.window.navigator.wakeLock.request('screen'));
-    } on BrowserError {
-      return;
+    unawaited(_holdScreen());
+    // A page that was hidden has lost it, and a browser that said no without a
+    // tap says yes after one.
+    for (final String chance in <String>['visibilitychange', 'pointerup']) {
+      _screenChances.add(
+        web.EventStreamProvider<web.Event>(chance)
+            .forTarget(web.document, useCapture: true)
+            .listen((_) => unawaited(_holdScreen())),
+      );
     }
+  }
 
-    _hasEnded ? screen.release() : _screen = screen;
+  Future<void> _holdScreen() async {
+    final bool isHeld = !(_screen?.released ?? true);
+    if (isHeld || _isAskingForScreen) return;
+
+    _isAskingForScreen = true;
+    try {
+      final web.WakeLockSentinel screen = await settled(
+        web.window.navigator.wakeLock.request('screen'),
+      );
+      _hasEnded ? screen.release() : _screen = screen;
+    } on BrowserError {
+      // Refused, as on a low battery: the screen dims as always until the next
+      // chance.
+    } finally {
+      _isAskingForScreen = false;
+    }
   }
 
   static String _idOf(web.MediaStreamTrack camera) {
@@ -270,6 +295,9 @@ class WebSession {
     _recording?.limit?.cancel();
     setDetectors(const <DetectorRequest>[]);
     _tracks.toList().forEach(_giveBack);
+    for (final StreamSubscription<web.Event> chance in _screenChances) {
+      unawaited(chance.cancel());
+    }
     _screen?.release();
     _video.srcObject = null;
     _end.completeError(reason);

@@ -73,6 +73,7 @@ What a detector loads on its first use stays in memory until the app's process e
 Vision, Core ML and AVFoundation are the system's: nothing extra ships with the app, and there is no switch to set.
 
 - A Mac has no zoom or exposure control. Its built-in camera is listed as `front`, so its preview is mirrored; the photo is not.
+- On an iPhone with an ultra-wide lens the back camera zooms out to it, `minZoom` 0.5. The lens changes with the zoom only: something near or dark does not switch it, so 1 is always the main one. Where the lenses together do not give the asked size of the frames, the main one is opened alone and `minZoom` is 1.
 - On iPad, multitasking camera access is enabled where the system supports it (iOS 16+), else the session is `CameraInterrupted(multitasking)`.
 - An own `.mlmodel` or `.mlpackage.tar` is compiled once on the device and cached by its content.
 - Gravity comes from Core Motion's device motion, which needs no `NSMotionUsageDescription`.

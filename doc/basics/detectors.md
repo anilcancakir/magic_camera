@@ -345,7 +345,7 @@ Each analysed frame arrives as `SignalsRead(detector, signals)`, and `state.valu
 | `sharpness` | 0 to 1, how much of the fine detail a blur would take away. Under `blurLimit` (0.4, at a `side` of 160) it is blurred. Judge it only above the dark limit: noise looks like detail |
 | `motion` | How the content moved since the last analysed frame: `sideways` (right) and `up` as shares of the picture, `scale` (1 is none), `confidence` 0 to 1. `motion.move(bounds)` carries a box along |
 | `gravity` | Unit vector in the picture's axes: x right, y down, z into the picture. Null without a sensor, as on a Mac |
-| `lensAngle` | Degrees across the picture's width at the current zoom, null on a Mac |
+| `lensAngle` | Degrees across the picture's width at the current zoom and lens, null on a Mac |
 | `frames` | Frames the camera delivered since it opened |
 
 `fastLimit` (0.08) is for `every` of 100 ms. A motion larger than about a tenth of the picture between two frames is not found: `confidence` is 0 then. All of it is read from a grey copy with a long side of `side` pixels; a larger one costs more time and reads a lower sharpness. No permission is asked: the device's motion needs none.

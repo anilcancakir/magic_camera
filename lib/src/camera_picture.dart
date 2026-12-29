@@ -42,6 +42,8 @@ class CameraAbilities {
   /// the picture is live, false until then.
   final bool cameraSwitch;
 
+  /// Under 1 where an ultra-wide lens shows more than the main one, as 0.5 on
+  /// many phones.
   final double minZoom;
   final double maxZoom;
 

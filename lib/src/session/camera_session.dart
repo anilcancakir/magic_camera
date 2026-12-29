@@ -1250,7 +1250,8 @@ class CameraSession {
     then: (CameraControls now) => _with(now, torch: on),
   );
 
-  /// 1 is the plain picture. Cut to the range the camera has.
+  /// 1 is the plain picture of the main lens. Cut to the range the camera has,
+  /// which goes under 1 on a phone with an ultra-wide lens.
   Future<void> setZoom(double zoom) async {
     final CameraAbilities abilities = _live.$2.abilities;
     final double wanted = zoom.clamp(abilities.minZoom, abilities.maxZoom);

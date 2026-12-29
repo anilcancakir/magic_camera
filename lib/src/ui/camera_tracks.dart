@@ -172,6 +172,12 @@ class _CameraTracksState extends State<CameraTracks>
     final bool isTurned = _awaited > 0;
     if (isTurned && --_awaited > 0) return;
 
+    // The camera's clock can change, as when a recording brings the microphone.
+    if (_run case final _SteadyRun run
+        when report.at < run.newest.at ||
+            report.at - run.newest.at > _longestGap) {
+      _endRun();
+    }
     final _SteadyRun? run = _run;
     if (run != null) {
       run.hear(report);

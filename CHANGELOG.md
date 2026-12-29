@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- `CameraDetector` has a new kind. An app that switches over all of them needs a case for `FlowDetector`.
+- `CameraDetector` has a new kind. An app that switches over all of them needs a case for `FlowDetector`, and one that switches over `DetectorKind` for `flow`.
 - The views kept of a track are the ones it can be read best in: the side of its box times the root of the detail in it, which Android, iOS and macOS now read from the box's own pixels instead of a copy of 160 pixels. A view cut by the edge of the picture counts fully, and a new one replaces another from 1.1 times as good. At most 6 whole frames are held instead of 12, and every view in a frame that goes is kept as a cut.
 - Two ids of one thing are joined more often after the camera comes back: a frame in which a thing meets nothing known no longer speaks against it.
 - iOS: the back camera zooms out to the ultra-wide lens. `CameraAbilities.minZoom` is 0.5 there instead of 1, as on Android, and a pinch in `CameraPage` reaches it. A session still opens at 1 with the main lens. `CameraResolution.max` without video keeps the main lens alone and `minZoom` 1, because the two lenses together do not give its largest photos.

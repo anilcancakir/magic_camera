@@ -31,7 +31,7 @@ internal class Senses(
         val width: Int,
         val height: Int,
         val frames: Int,
-        /** Whether the pictures' clock counts the time asleep, as that of the sensors does. */
+        /** Whether the phone says that the pictures' clock counts the time asleep, as that of the sensors does. */
         val isOnBootClock: Boolean,
     )
 
@@ -95,13 +95,21 @@ internal class Senses(
         )
     }
 
-    /** The turnings that came after [last], which is on the sensor's clock, all without one. */
-    fun turns(last: Long?): Turns {
+    /**
+     * The turnings that came after [last], which is on the sensor's clock, all without one. They are
+     * told on the clock that [taken] is on, when the newest picture was taken.
+     */
+    fun turns(
+        last: Long?,
+        taken: Long,
+    ): Turns {
         val now = view()
         val samples = turnings?.log?.after(last).orEmpty()
+        val asleep = asleepNanos()
+        val isOnBootClock = countsSleep(taken, SystemClock.elapsedRealtimeNanos(), asleep, now.isOnBootClock)
 
         return Turns(
-            turnRows(samples, if (now.isOnBootClock) 0 else asleepNanos(), now.quarterTurns, now.isFront),
+            turnRows(samples, if (isOnBootClock) 0 else asleep, now.quarterTurns, now.isFront),
             samples.lastOrNull()?.at ?: last,
         )
     }

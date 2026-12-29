@@ -382,6 +382,19 @@ class FlowTest {
     }
 
     @Test
+    fun `the clock of a picture is read from it, whatever the phone says`() {
+        val second = 1_000_000_000L
+        val now = 7_200 * second
+        val aMomentAgo = second / 20
+
+        for (says in listOf(true, false)) {
+            assertTrue(countsSleep(now - aMomentAgo, now, 3_600 * second, says))
+            assertFalse(countsSleep(now - 3_600 * second - aMomentAgo, now, 3_600 * second, says))
+            assertEquals("too near to tell", says, countsSleep(now - aMomentAgo, now, second / 10, says))
+        }
+    }
+
+    @Test
     fun `the focal length in both sides`() {
         // 90 degrees across: half the width is as long as the way to the picture.
         assertArrayEquals(doubleArrayOf(0.5, 0.28125), pictureFocal(90.0, 1080, 1920), 1e-9)

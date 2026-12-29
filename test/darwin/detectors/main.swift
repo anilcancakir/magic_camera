@@ -370,7 +370,7 @@ func render(_ number: Int, _ area: PictureArea) throws -> CGImage? {
   let order = RenderOrder(
     picture: number, area: area, drawing: Drawing(width: 40, height: 20, pad: 10), quality: 90)
   let jpeg = try answered { Pictures.shared.render(order, $0) }
-  return try jpeg.map(CGImage.stored)
+  return try jpeg.map { try CGImage.stored($0) }
 }
 
 let whole = try render(1, .whole)
@@ -387,6 +387,23 @@ check(
   isCut && gone == nil && cutOut.map { isRed($0, 0.5, 0.7) } == true
     && besideIt.map { isRed($0, 0.5, 0.7) } == false,
   "a cut stays when its picture goes, and keeps its place")
+
+let againKept = try keep(follow(wideRed, tries: 20)?.frame.frame, as: 4)
+let leftPart = PictureArea(left: 0, top: 0, right: 0.5, bottom: 1)
+let isCutTwice = try keep(
+  follow(wideRed, tries: 20)?.frame.frame, as: 5,
+  cuts: [
+    .init(from: 4, number: 6, area: rightPart, maxSide: 100),
+    .init(from: 9, number: 8, area: rightPart, maxSide: 100),
+    .init(from: 4, number: 7, area: leftPart, maxSide: 100),
+  ], drop: [4])
+let ofBoth = try [4, 5, 6, 7, 8].map {
+  try render($0, PictureArea(left: 0.3, top: 0.1, right: 0.45, bottom: 0.4))
+}
+check(
+  againKept && isCutTwice && ofBoth[0] == nil && ofBoth[4] == nil
+    && ofBoth[1...3].allSatisfy { $0.map { isRed($0, 0.5, 0.7) } == true },
+  "one order keeps a frame and cuts several parts of another")
 
 // MARK: - Text
 

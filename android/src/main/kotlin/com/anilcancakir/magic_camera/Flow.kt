@@ -902,6 +902,18 @@ internal class TurnLog {
 }
 
 /**
+ * Whether a picture [taken] a moment ago is on the clock that counts the time asleep, which says [now]
+ * and is [asleepNanos] ahead of the other one. Some phones name the wrong one, so [says] decides only
+ * while the two are too near to tell apart.
+ */
+internal fun countsSleep(
+    taken: Long,
+    now: Long,
+    asleepNanos: Long,
+    says: Boolean,
+): Boolean = if (asleepNanos < 1_000_000_000) says else abs(now - taken) < abs(now - asleepNanos - taken)
+
+/**
  * [samples] in rows of 4 as the channel carries them: ms on the clock of the pictures, then rad/s about
  * the axes of the upright picture. [asleepNanos] is what the sensor's clock is ahead of theirs.
  */

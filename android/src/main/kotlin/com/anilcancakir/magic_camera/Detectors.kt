@@ -91,6 +91,7 @@ internal class Detectors(
 
     fun pause() {
         isPaused = true
+        useSenses()
         running.filterNot { it.isDead }.forEach { report.detector(it.spec.key, "pausedWhileRecording") }
     }
 
@@ -98,6 +99,7 @@ internal class Detectors(
         if (!isPaused) return
 
         isPaused = false
+        useSenses()
         running.filterNot { it.isDead }.forEach { report.detector(it.spec.key, null) }
     }
 
@@ -111,10 +113,11 @@ internal class Detectors(
         main.postDelayed(Pictures.raw::forget, HOLD_LIMIT_MS)
     }
 
-    /** For what is [running] now. */
+    /** For what reads frames now. */
     private fun useSenses() {
-        val following = running.filter { it.spec.kind == DetectorKind.FLOW }.map { it.spec.key }
-        senses.use(gravity = running.any { it.spec.kind == DetectorKind.SIGNALS }, turning = following.isNotEmpty())
+        val reading = if (isPaused) emptyList() else running
+        val following = reading.filter { it.spec.kind == DetectorKind.FLOW }.map { it.spec.key }
+        senses.use(gravity = reading.any { it.spec.kind == DetectorKind.SIGNALS }, turning = following.isNotEmpty())
         toldTurnings.keys.retainAll(following.toSet())
     }
 
@@ -327,7 +330,7 @@ internal class Detectors(
             found: FlowFound,
             taken: Double,
         ): Map<String, Any?> {
-            val turns = senses.turns(toldTurnings[spec.key])
+            val turns = senses.turns(toldTurnings[spec.key], (taken * 1e6).toLong())
             turns.last?.let { toldTurnings[spec.key] = it }
 
             return mapOf(

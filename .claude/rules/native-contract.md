@@ -23,7 +23,7 @@ Coordinates: normalised 0..1, origin top left, in the upright, unmirrored pictur
 | `close` | `{id}` | null, also for an id that is not current; the answer comes when the camera is released |
 | `setDetectors` | `{id, detectors: [detector]}` | null; no restart; unchanged keys keep running |
 | `pin` | `{id, follow, frames: [int]}` | null; the frame memory `follow` keeps these frames and links every new one to them, until its next `pin`. Needs no session |
-| `keep` | `{follow, frame?, as?, crops: [{from, as, area, maxSide}], drop: [int]}` | bool; in this order: cut, drop, keep `frame` as picture `as`, free the raw frame. false when `as` is set and that frame is gone. Needs no session; sent for every linked follow result |
+| `keep` | `{follow, frame?, as?, crops: [{from, as, area, maxSide}], drop: [int]}` | bool; in this order: keep `frame` as picture `as`, free the raw frame, cut, drop. false when `as` is set and that frame is gone. Needs no session; sent for every linked follow result |
 | `render` | `{picture, area, width, height, pad, quality, line, outlines: Int32List, plates: Int32List}` | JPEG bytes of `width` x `height + pad`, null for a picture that is not held |
 | `readText` | `{picture, area, words: [String], languages: [String]}` | list of `{text, left, top, width, height, confidence}`, relative to `area`; null for a picture that is not held; error `missingLibrary`. One at a time, after detection and linking |
 | `set` | `{id, torch?, zoom?, exposure?, focus: {x, y}?, focusLocked?}` | null; only the keys present change; error `unsupported` |

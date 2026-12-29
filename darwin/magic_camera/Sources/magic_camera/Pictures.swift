@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// What Dart wants done with the kept pictures, in this order: cut, drop, keep.
+/// What Dart wants done with the kept pictures, in this order: keep, cut, drop.
 struct KeepOrder {
   struct Cut {
     let from: Int
@@ -118,43 +118,52 @@ final class Pictures {
   // MARK: - On the queue
 
   private func carryOut(_ order: KeepOrder, _ frame: CVPixelBuffer?) throws -> Bool {
-    defer { if frame != nil { RawFrame.shared.release() } }
+    // 1. First, because no other frame is analysed before the raw one is free.
+    let jpeg = frame.flatMap { frame in
+      autoreleasepool {
+        try? JPEGPicture(CIImage(cvPixelBuffer: frame), maxSide: nil, quality: Self.quality).data
+      }
+    }
+    if frame != nil { RawFrame.shared.release() }
+    if let number = order.number, let jpeg = jpeg { kept[number] = Kept(jpeg: jpeg, area: .whole) }
 
-    // 1. One that fails keeps nothing else from being done, and is told at the end.
+    // 2. One that fails keeps nothing else from being done, and is told at the end.
     var failure: Error?
-    for cut in order.cuts {
+    for (from, cuts) in Dictionary(grouping: order.cuts, by: { $0.from }) {
+      // Dart orders it before it hears that the picture was never kept.
+      guard let source = kept[from] else { continue }
       do {
-        try autoreleasepool { try self.cut(cut) }
+        try autoreleasepool { try cut(cuts, of: source) }
       } catch {
         failure = error
       }
     }
     for number in order.drop { kept[number] = nil }
 
-    // 2. Dart forgets a picture that is answered with false. After an error it would go on
+    // 3. Dart forgets a picture that is answered with false. After an error it would go on
     // believing in one that could not be written.
-    if let number = order.number {
-      guard let frame = frame,
-        let jpeg = autoreleasepool(invoking: {
-          try? JPEGPicture(CIImage(cvPixelBuffer: frame), maxSide: nil, quality: Self.quality).data
-        })
-      else { return false }
-
-      kept[number] = Kept(jpeg: jpeg, area: .whole)
-    }
-
+    if order.number != nil, jpeg == nil { return false }
     if let failure = failure { throw failure }
     return true
   }
 
-  private func cut(_ cut: KeepOrder.Cut) throws {
-    // Dart orders it before it hears that the picture was never kept.
-    guard let from = kept[cut.from] else { return }
-
-    let part = try CGImage.stored(from.jpeg).part(cut.area.within(from.area))
-    let drawing = Drawing.fitted(width: part.width, height: part.height, maxSide: cut.maxSide)
-    kept[cut.number] = Kept(
-      jpeg: try part.drawn(drawing, quality: Self.quality), area: cut.area)
+  /// The picture is read once for all of its cuts, which takes longer than a cut.
+  private func cut(_ cuts: [KeepOrder.Cut], of source: Kept) throws {
+    let picture = try CGImage.stored(source.jpeg, isReadAtOnce: cuts.count > 1)
+    var failure: Error?
+    for cut in cuts {
+      do {
+        try autoreleasepool {
+          let part = try picture.part(cut.area.within(source.area))
+          let drawing = Drawing.fitted(width: part.width, height: part.height, maxSide: cut.maxSide)
+          kept[cut.number] = Kept(
+            jpeg: try part.drawn(drawing, quality: Self.quality), area: cut.area)
+        }
+      } catch {
+        failure = error
+      }
+    }
+    if let failure = failure { throw failure }
   }
 }
 
@@ -162,9 +171,12 @@ final class Pictures {
 let pictureColours = CGColorSpace(name: CGColorSpace.sRGB)!
 
 extension CGImage {
-  /// The picture of a JPEG, whose pixels are read when they are drawn.
-  static func stored(_ jpeg: Data) throws -> CGImage {
-    let options = [kCGImageSourceShouldCache: false] as CFDictionary
+  /// The picture of a JPEG, whose pixels are read whenever they are drawn, or once and now.
+  static func stored(_ jpeg: Data, isReadAtOnce: Bool = false) throws -> CGImage {
+    let options =
+      [
+        kCGImageSourceShouldCache: isReadAtOnce, kCGImageSourceShouldCacheImmediately: isReadAtOnce,
+      ] as CFDictionary
     guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, options)
     else { throw PictureError(message: "A kept picture cannot be read.") }

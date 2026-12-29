@@ -388,6 +388,35 @@ void main() {
       await session.dispose();
     });
 
+    for (final Duration jump in const <Duration>[
+      Duration(minutes: -1),
+      Duration(seconds: -1),
+      Duration(minutes: 1),
+    ]) {
+      testWidgets('a clock that jumps by $jump leaves it on its thing', (
+        WidgetTester tester,
+      ) async {
+        await show(tester);
+        await settle(tester, <int, Rect>{1: _cup});
+
+        await tester.pump(_step);
+        camera.seePoints(_points(Offset.zero), after: jump);
+        await draw(tester);
+        expectAt(tester, 1, _cup);
+        expect(fading(tester), isEmpty);
+
+        // The next look and the points after it count on the new clock.
+        camera.seeTracks(<int, Rect>{1: _cup});
+        const Offset by = Offset(0.1, 0);
+        for (int i = 1; i <= 10; i++) {
+          await see(tester, _points(by * (i / 10)));
+        }
+        expectAt(tester, 1, _cup.shift(by));
+
+        await session.dispose();
+      });
+    }
+
     testWidgets('a camera that opens again shows no old frame', (
       WidgetTester tester,
     ) async {

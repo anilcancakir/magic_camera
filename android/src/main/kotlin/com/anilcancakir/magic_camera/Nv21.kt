@@ -3,6 +3,7 @@ package com.anilcancakir.magic_camera
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /** One plane of a camera's frame. */
@@ -11,9 +12,6 @@ internal class Plane(
     val rowStride: Int,
     val pixelStride: Int,
 )
-
-/** The long side of the copy that the sharpness of a box is read from. */
-private const val SHARPNESS_SIDE = 160
 
 /**
  * A copy of a camera's frame as its buffer lies, with even sides: the brightness of every pixel at
@@ -24,18 +22,47 @@ internal class Nv21(
     val height: Int,
     val bytes: ByteArray,
 ) {
-    /** The sharpness of [box] alone, a part of the frame that [turns] make upright. */
+    /**
+     * The detail of [box] alone, a part of the frame that [turns] make upright, from every pixel it
+     * touches: 0 for one flat colour, without an upper limit. It is the 90th percentile of the
+     * variance of the Laplacian in tiles of 32 pixels, as OpenCV reads it, after an area mean has
+     * made a box of a frame with a short side over 1440 pixels smaller by that share.
+     */
     fun boxSharpness(
         box: Box,
         turns: Int,
     ): Double {
         val part = box.clamped().turned(-turns).toPixels(width, height)
+        val bottom = part.top + part.height - 1
+        val end = part.left + part.width - 1
+        // The box upright: where its first pixel lies, and the steps to the next one across and down.
+        val (first, right, below) =
+            when (turns.mod(4)) {
+                0 -> Triple(part.top * width + part.left, 1, width)
+                1 -> Triple(bottom * width + part.left, -width, 1)
+                2 -> Triple(bottom * width + end, -1, -width)
+                else -> Triple(part.top * width + end, width, -1)
+            }
+        val isOnItsSide = turns.mod(2) == 1
+        val short = min(width, height)
+        val factor = if (short > DETAIL_SHORT_SIDE) DETAIL_SHORT_SIDE.toDouble() / short else 1.0
+        val columns = sharesOf(if (isOnItsSide) part.height else part.width, factor)
+        val rows = sharesOf(if (isOnItsSide) part.width else part.height, factor)
 
-        return sharpnessOf(
-            greyOf(part.width, part.height, SHARPNESS_SIDE) { x, y ->
-                bytes[(part.top + y) * width + part.left + x].toInt() and 0xFF
-            },
-        )
+        val grey = FloatArray(columns.made * rows.made)
+        for (i in rows.from.indices) {
+            val row = first + rows.from[i] * below
+            val start = rows.into[i] * columns.made
+            val share = rows.weight[i]
+            for (j in columns.from.indices) {
+                val luma = bytes[row + columns.from[j] * right].toInt() and 0xFF
+                grey[start + columns.into[j]] += share * columns.weight[j] * luma
+            }
+        }
+        // Whole values, as OpenCV's picture of bytes holds them.
+        for (i in grey.indices) grey[i] = round(grey[i])
+
+        return detailOf(grey, columns.made, rows.made)
     }
 
     /**

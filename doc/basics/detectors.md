@@ -307,7 +307,7 @@ Future<void> look(CameraSession session) async {
 }
 ```
 
-The session keeps up to 3 views of every confirmed track: large, sharp and not cut by the edge of the picture. At most 12 whole frames are held, as JPEGs; beyond that the frame that is missed least is cut down to its things. `session.release(track)` drops a track's views and keeps none of it from then on. Another camera, a new detector object and `dispose` drop them all.
+The session keeps up to 3 views of every confirmed track: large and full of fine detail, so that it can be read best. At most 6 whole frames are held, as JPEGs; beyond that the frame that is missed least is cut down to its things, every view in it kept as a cut. `session.release(track)` drops a track's views and keeps none of it from then on. Another camera, a new detector object and `dispose` drop them all.
 
 | Method | Answers |
 |:-------|:--------|

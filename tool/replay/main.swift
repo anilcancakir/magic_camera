@@ -1,5 +1,5 @@
-// Reads a movie at the times of a detections file and writes how the frames link and how sharp each
-// box is, with the package's own code for features, links, frame memory and sharpness. README.md has
+// Reads a movie at the times of a detections file and writes how the frames link and the detail of
+// each box, with the package's own code for features, links, frame memory and detail. README.md has
 // the command.
 
 import AVFoundation

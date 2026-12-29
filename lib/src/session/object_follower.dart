@@ -118,7 +118,7 @@ class ObjectFollower {
           if (track.isConfirmed && track.found != null)
             track.id: Sighting(
               frame.detections[track.found!].box,
-              _sharpnessOf(
+              _detailOf(
                 reading,
                 (frame.detections[track.found!].data! as CameraObject).bounds,
               ),
@@ -139,17 +139,15 @@ class ObjectFollower {
     ];
   }
 
-  /// How sharp the object at [bounds] was, which the reading says in the order
-  /// of its objects.
-  static double _sharpnessOf(NativeReading reading, Rect bounds) {
-    final Float32List? sharpness = reading.link!.sharpness;
+  /// The detail of the box of the object at [bounds], which the reading says in
+  /// the order of its objects.
+  static double _detailOf(NativeReading reading, Rect bounds) {
+    final Float32List? detail = reading.link!.sharpness;
     final int at = reading.objects.indexWhere(
       (CameraObject object) => object.bounds == bounds,
     );
 
-    return sharpness == null || at < 0 || at >= sharpness.length
-        ? 0
-        : sharpness[at];
+    return detail == null || at < 0 || at >= detail.length ? 0 : detail[at];
   }
 
   /// Set once a test says the tracks, which the rules then leave alone.

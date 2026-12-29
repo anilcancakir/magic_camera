@@ -39,7 +39,7 @@ void main() {
       expect(book.viewsOf(1), hasLength(1));
     });
 
-    test('a thing at the edge of what the frame covers is cut by it', () {
+    test('a thing that the edge cuts counts as any other of its size', () {
       const TrackBox area = TrackBox(0.125, 0, 0.875, 1);
       book.see(
         seen: <int, Sighting>{
@@ -49,12 +49,13 @@ void main() {
         area: area,
         at: Duration.zero,
       );
-      // Half as large, but whole: better than the one the edge cuts.
-      see(0, <int, Sighting>{1: const Sighting(_large, 0.5)});
+      // As large and as detailed, but whole: not better.
+      final ViewOrders orders = see(0, <int, Sighting>{
+        1: const Sighting(_large, 0.5),
+      });
 
-      expect(widths(1), <double>[_large.width]);
-      final KeptPicture first = book.viewsOf(1).single.$1;
-      expect(first.area, const TrackBox(0, 0, 1, 1));
+      expect(orders.keep, isNull);
+      expect(book.viewsOf(1).single.$1.area, area);
     });
 
     test('a region stays within what the frame covers', () {
@@ -94,29 +95,50 @@ void main() {
     });
 
     test('one hardly better is not', () {
-      see(0, <int, Sighting>{1: const Sighting(_large, 0.5)});
+      see(0, <int, Sighting>{1: const Sighting(_large, 100)});
 
       expect(
-        see(3, <int, Sighting>{1: const Sighting(_large, 0.5)}).keep,
+        see(3, <int, Sighting>{1: const Sighting(_large, 100)}).keep,
         isNotNull,
         reason: 'a second view of a track that has room for three',
       );
-      see(6, <int, Sighting>{1: const Sighting(_large, 0.5)});
+      see(6, <int, Sighting>{1: const Sighting(_large, 100)});
+      // The root of 1.15 is 1.07, which is under 1.1.
       expect(
-        see(9, <int, Sighting>{1: const Sighting(_large, 0.55)}).keep,
+        see(9, <int, Sighting>{1: const Sighting(_large, 115)}).keep,
         isNull,
+      );
+      // The root of 1.3 is 1.14, which is over.
+      expect(
+        see(12, <int, Sighting>{1: const Sighting(_large, 130)}).keep,
+        isNotNull,
       );
     });
 
-    test('the three best, large, sharp and whole first', () {
-      see(0, <int, Sighting>{1: const Sighting(_cut, 0.9)});
-      see(2, <int, Sighting>{1: const Sighting(_large, 0.1)});
-      see(4, <int, Sighting>{1: const Sighting(_large, 0.8)});
-      see(6, <int, Sighting>{1: const Sighting(_small, 0.8)});
+    test('a view is its side times the root of its detail', () {
+      // Three times the side against eight times the detail: the large one is
+      // better, as the root of 8 is under 3.
+      see(0, <int, Sighting>{1: const Sighting(_small, 800)});
+      see(2, <int, Sighting>{1: const Sighting(_large, 100)});
+
+      expect(widths(1).first, closeTo(0.3, 1e-9));
+
+      // Against ten times the detail the small one is.
+      see(4, <int, Sighting>{1: const Sighting(_small, 1000)});
+      expect(widths(1).first, closeTo(0.1, 1e-9));
+    });
+
+    test('the three best, large and detailed first', () {
+      see(0, <int, Sighting>{1: const Sighting(_cut, 900)});
+      see(2, <int, Sighting>{1: const Sighting(_large, 100)});
+      see(4, <int, Sighting>{1: const Sighting(_large, 800)});
+      see(6, <int, Sighting>{1: const Sighting(_small, 800)});
 
       expect(book.viewsOf(1), hasLength(3));
-      expect(book.viewsOf(1).first.$2.sharpness, 0.8);
-      expect(widths(1).first, closeTo(0.3, 1e-9));
+      expect(
+        <double>[for (final (_, Sighting one) in book.viewsOf(1)) one.detail],
+        <double>[900, 800, 100],
+      );
     });
 
     test('a frame serves every track in it', () {
@@ -129,14 +151,14 @@ void main() {
     });
   });
 
-  group('at most twelve frames', () {
+  group('at most six frames', () {
     test('a hundred tracks never hold more', () {
       for (int i = 0; i < 100; i++) {
         final double left = (i % 8) / 10;
         see(i * 2, <int, Sighting>{
           i: Sighting(TrackBox(left, 0.4, left + 0.1, 0.5), 0.5),
         });
-        expect(book.frames, lessThanOrEqualTo(12), reason: 'after track $i');
+        expect(book.frames, lessThanOrEqualTo(6), reason: 'after track $i');
       }
       // Every track still has a picture, the older ones a cut of theirs.
       for (int i = 0; i < 100; i++) {
@@ -145,11 +167,11 @@ void main() {
     });
 
     test('the cuts come before the frame goes', () {
-      for (int i = 0; i < 12; i++) {
+      for (int i = 0; i < 6; i++) {
         see(i * 2, <int, Sighting>{i: const Sighting(_small, 0.5)});
       }
       final ViewOrders orders = see(30, <int, Sighting>{
-        12: const Sighting(_small, 0.5),
+        6: const Sighting(_small, 0.5),
       });
 
       expect(orders.crops, hasLength(1));
@@ -163,7 +185,7 @@ void main() {
         1: const Sighting(TrackBox(0.1, 0.1, 0.2, 0.2), 0.5),
         2: const Sighting(TrackBox(0.8, 0.8, 0.9, 0.9), 0.5),
       });
-      for (int i = 0; i < 12; i++) {
+      for (int i = 0; i < 6; i++) {
         // Two each and sharper, so that the first frame is missed least.
         see(2 + i * 2, <int, Sighting>{
           10 + i: const Sighting(_large, 0.9),
@@ -174,6 +196,64 @@ void main() {
       expect(book.plan(<int>[1, 2], margin: 0.25), hasLength(1));
       // And each has a cut of its own, at the full size.
       expect(book.viewsOf(1).first.$1.area.width, lessThan(0.2));
+    });
+
+    test('a view of a thing that has others is cut out, not lost', () {
+      final ViewBook book = ViewBook(mostFrames: 2);
+      ViewOrders see(int second, Map<int, Sighting> seen) => book.see(
+        seen: seen,
+        frameSize: _frame,
+        at: Duration(seconds: second),
+      );
+      const Sighting faint = Sighting(_small, 100);
+      const Sighting clear = Sighting(_large, 900);
+      // Thing 1 has a view in each of the first two frames. The first holds
+      // thing 2 as well, which the second frame does not show.
+      see(0, <int, Sighting>{1: faint, 2: faint});
+      see(2, <int, Sighting>{1: clear, 3: clear});
+      final ViewOrders orders = see(4, <int, Sighting>{4: clear});
+
+      // Thing 1 keeps both of its views: the one of the first frame as a cut.
+      expect(book.viewsOf(1), hasLength(2));
+      expect(book.viewsOf(2), hasLength(1));
+      expect(orders.crops, hasLength(2));
+      expect(<int>{
+        for (final CutOrder cut in orders.crops) cut.from,
+      }, orders.drop.toSet());
+      for (final CutOrder cut in orders.crops) {
+        expect(cut.area.width, closeTo(0.15, 1e-9));
+        expect(cut.maxSide, 2048);
+      }
+      expect(book.frames, 2);
+      expect(
+        <KeptPicture>[
+          for (final (KeptPicture picture, _) in book.viewsOf(1)) picture,
+        ].where((KeptPicture one) => !one.isFrame),
+        hasLength(1),
+      );
+    });
+
+    test('things that lie far apart and have other views are cut one by one', () {
+      final ViewBook book = ViewBook(mostFrames: 1);
+      ViewOrders see(int second, Map<int, Sighting> seen) => book.see(
+        seen: seen,
+        frameSize: _frame,
+        at: Duration(seconds: second),
+      );
+      see(0, <int, Sighting>{
+        1: const Sighting(TrackBox(0.05, 0.05, 0.15, 0.15), 100),
+        2: const Sighting(TrackBox(0.85, 0.85, 0.95, 0.95), 100),
+      });
+      final ViewOrders orders = see(2, <int, Sighting>{
+        1: const Sighting(_large, 900),
+        2: const Sighting(TrackBox(0.6, 0.1, 0.9, 0.4), 900),
+      });
+
+      // Each has its new view in the newest frame, so neither is alone: no wide
+      // cut of both, one of its own for each.
+      expect(orders.crops, hasLength(2));
+      expect(book.viewsOf(1), hasLength(2));
+      expect(book.viewsOf(2), hasLength(2));
     });
   });
 
@@ -199,7 +279,7 @@ void main() {
 
       expect(book.viewsOf(1), hasLength(3));
       expect(book.viewsOf(2), isEmpty);
-      expect(book.viewsOf(1).first.$2.sharpness, 0.9);
+      expect(book.viewsOf(1).first.$2.detail, 0.9);
     });
 
     test('forgetting answers every picture', () {

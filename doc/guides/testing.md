@@ -62,7 +62,7 @@ Each `see` is one analysed frame, and only detectors of that kind hear it. It th
 | `setStored(codes:, labels:, objects:, issue:)` | What `Camera.read` finds |
 | `setTrackPicture(id, bytes)`, `setText(id, lines)` | What `cutOut`, `regions` and `readText` answer for a track |
 | `viewDelay`, `viewFailure` | How long they take, and why they fail |
-| `framesKept` | How many whole frames are held for them, at most 12 |
+| `framesKept` | How many whole frames are held for them, at most 6 |
 
 <a name="rules-of-time"></a>
 ## Rules of Time

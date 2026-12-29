@@ -235,7 +235,7 @@ void main() {
       await session.dispose();
     });
 
-    testWidgets('never holds more than 12 frames for 100 tracks', (
+    testWidgets('never holds more than 6 frames for 100 tracks', (
       WidgetTester tester,
     ) async {
       final CameraSession session = await open(tester);
@@ -243,7 +243,7 @@ void main() {
       for (int id = 1; id <= 100; id++) {
         camera.seeTracks(<int, Rect>{id: _left});
         await tester.pump();
-        expect(camera.framesKept, lessThanOrEqualTo(12));
+        expect(camera.framesKept, lessThanOrEqualTo(6));
       }
 
       final List<CameraRegion> regions = await session.regions(<int>[

@@ -11,13 +11,14 @@ import 'track_box.dart';
 
 /// One thing as one frame shows it.
 class Sighting {
-  const Sighting(this.box, this.sharpness);
+  const Sighting(this.box, this.detail);
 
   /// In the upright, unmirrored picture, from 0 to 1.
   final TrackBox box;
 
-  /// Of the box alone, from 0 to 1.
-  final double sharpness;
+  /// How much fine structure the pixels of the box hold, 0 or more without an
+  /// upper limit, as the native half reads it under `boxSharpness`.
+  final double detail;
 }
 
 /// A picture that is held: a whole frame, or a part that was cut of one.
@@ -98,15 +99,9 @@ typedef _View = ({int picture, double score});
 
 /// A view replaces another only when it is this much better: encoding a frame
 /// costs, and frames of one second look alike.
-const double _better = 1.2;
+const double _better = 1.1;
 
 const Duration _alike = Duration(seconds: 1);
-
-/// A box this near the edge of the picture is taken to be cut by it.
-const double _edge = 0.005;
-
-/// How much a thing that the edge cuts counts.
-const double _cutWeight = 0.25;
 
 /// The margin a cut keeps around things, enough for a region of them.
 const double _cutMargin = 0.25;
@@ -122,7 +117,7 @@ const double _wideShare = 0.5;
 
 /// The views of the things of one session.
 class ViewBook {
-  ViewBook({this.mostFrames = 12});
+  ViewBook({this.mostFrames = 6});
 
   /// The most views that are held of one thing.
   static const int mostViews = 3;
@@ -160,12 +155,12 @@ class ViewBook {
     final Map<int, Sighting> wanted = <int, Sighting>{
       for (final MapEntry<int, Sighting> one in seen.entries)
         if (!_released.contains(one.key))
-          one.key: Sighting(one.value.box.within(area), one.value.sharpness),
+          one.key: Sighting(one.value.box.within(area), one.value.detail),
     };
     // 1. Which things this frame shows better than what is held of them.
     final Map<int, (int, double)> taken = <int, (int, double)>{};
     for (final MapEntry<int, Sighting> one in wanted.entries) {
-      final double score = _score(one.value, frameSize, area);
+      final double score = _score(one.value, frameSize);
       final int? place = _placeFor(one.key, score, at);
       if (place != null) taken[one.key] = (place, score);
     }
@@ -190,8 +185,8 @@ class ViewBook {
     }
     final List<int> drop = _dropUnused();
 
-    // 3. Over the limit, the frame that is missed least goes, its things cut
-    // out of it first.
+    // 3. Over the limit, the frame that is missed least goes, every view in it
+    // cut out of it first.
     final List<CutOrder> crops = <CutOrder>[];
     while (frames > mostFrames) {
       final KeptPicture victim = _leastMissed(picture.id);
@@ -225,8 +220,7 @@ class ViewBook {
 
       final Sighting? own = picture.on[kept];
       if (own == null ||
-          _score(other, picture.frameSize, picture.area) >
-              _score(own, picture.frameSize, picture.area)) {
+          _score(other, picture.frameSize) > _score(own, picture.frameSize)) {
         picture.on[kept] = other;
       }
     }
@@ -304,22 +298,13 @@ class ViewBook {
   // What a view is worth
   // ---------------------------------------------------------------------------
 
-  /// Large, sharp and whole.
-  static double _score(Sighting seen, FrameSize frame, TrackBox area) {
-    final TrackBox box = seen.box;
-    final bool isCut =
-        box.left <= area.left + _edge ||
-        box.top <= area.top + _edge ||
-        box.right >= area.right - _edge ||
-        box.bottom >= area.bottom - _edge;
-
-    return sqrt(box.area * frame.width * frame.height) *
-        (0.05 + seen.sharpness) *
-        (isCut ? _cutWeight : 1);
-  }
+  /// Large and full of detail: the side of the box in pixels times the root of
+  /// its detail, which is a variance.
+  static double _score(Sighting seen, FrameSize frame) =>
+      sqrt(seen.box.area * frame.width * frame.height) * sqrt(seen.detail);
 
   static double _quality(KeptPicture picture, int id) =>
-      _score(picture.on[id]!, picture.frameSize, picture.area);
+      _score(picture.on[id]!, picture.frameSize);
 
   /// The place in the views of [id] that a view of [score] takes, null for
   /// none.
@@ -387,42 +372,50 @@ class ViewBook {
     return all.first.$1;
   }
 
-  /// Takes the views of [victim] away. A thing that had no other one gets a cut
-  /// of it, and things that go together one that shows them all.
+  /// Takes the views of [victim] away and cuts each of them out of it. A thing
+  /// that has other views gets a cut of its own; things that have no other one
+  /// share a cut where they lie close, else get one each and one that shows
+  /// them all.
   List<CutOrder> _cutUp(KeptPicture victim) {
     final Map<int, double> alone = <int, double>{};
+    final Map<int, double> others = <int, double>{};
     for (final MapEntry<int, List<_View>> entry in _views.entries) {
       final List<_View> views = entry.value;
-      if (views.every((v) => v.picture == victim.id)) {
-        alone[entry.key] = views.first.score;
-      } else {
-        views.removeWhere((v) => v.picture == victim.id);
-      }
-    }
-    if (alone.isEmpty) return const <CutOrder>[];
+      final Iterable<_View> here = views.where((v) => v.picture == victim.id);
+      if (here.isEmpty) continue;
 
-    for (final int id in alone.keys) {
-      _views[id] = <_View>[];
+      (here.length == views.length ? alone : others)[entry.key] =
+          here.first.score;
+      views.removeWhere((v) => v.picture == victim.id);
     }
+    final List<CutOrder> crops = <CutOrder>[
+      for (final MapEntry<int, double> one in others.entries)
+        _cutOne(victim, one.key, one.value),
+    ];
+    if (alone.isEmpty) return crops;
+
     final List<TrackBox> boxes = <TrackBox>[
       for (final int id in alone.keys) victim.on[id]!.box,
     ];
     final TrackBox together = _around(boxes, _cutMargin, victim.area);
     if (alone.length == 1 || together.area <= _wideShare * victim.area.area) {
-      return <CutOrder>[_cut(victim, together, _cutSide, alone)];
+      return crops..add(_cut(victim, together, _cutSide, alone));
     }
 
-    return <CutOrder>[
+    return crops..addAll(<CutOrder>[
       for (final MapEntry<int, double> one in alone.entries)
-        _cut(
-          victim,
-          _around(<TrackBox>[victim.on[one.key]!.box], _cutMargin, victim.area),
-          _cutSide,
-          <int, double>{one.key: one.value},
-        ),
+        _cutOne(victim, one.key, one.value),
       _cut(victim, together, _wideSide, alone),
-    ];
+    ]);
   }
+
+  /// A cut of [victim] around the thing [id] alone, at the frame's own pixels.
+  CutOrder _cutOne(KeptPicture victim, int id, double score) => _cut(
+    victim,
+    _around(<TrackBox>[victim.on[id]!.box], _cutMargin, victim.area),
+    _cutSide,
+    <int, double>{id: score},
+  );
 
   /// A new picture of [area] of [victim], which the things of [views] are seen
   /// in from now on.

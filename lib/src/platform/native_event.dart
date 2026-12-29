@@ -125,8 +125,9 @@ class NativeLink {
   /// The part of the upright picture that the held frame covers.
   final Rect area;
 
-  /// Of each object's box alone, as `CameraSignals.sharpness`, in the order of
-  /// the objects.
+  /// The detail of each object's box alone, in the order of the objects: the
+  /// 90th percentile of the variance of the Laplacian in tiles of 32 pixels, 0
+  /// or more, unlike `CameraSignals.sharpness`.
   final Float32List? sharpness;
 
   /// From an earlier frame, by its number, to this one: x, y there and x, y

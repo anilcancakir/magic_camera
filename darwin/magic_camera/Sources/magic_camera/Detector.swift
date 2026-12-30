@@ -5,7 +5,7 @@ import Vision
 /// One detector as Dart describes it.
 struct DetectorSettings: Equatable {
   enum Kind: String {
-    case codes, labels, model, frames, objects, signals
+    case codes, labels, model, frames, objects, signals, flow
   }
 
   let key: String
@@ -50,11 +50,20 @@ enum Finding {
   case frame(JPEGPicture)
   case objects(ObjectsFound)
   case signals(SignalsFound)
+  case flow(FlowFound)
 }
 
 /// Looks at one picture at a time, never on two threads at once.
 protocol Analyser {
   func analyse(_ picture: Picture) throws -> Finding
+
+  /// Called before the first picture that the camera turns another way than the one before.
+  func pictureTurned()
+}
+
+extension Analyser {
+  /// Most look at each picture alone.
+  func pictureTurned() {}
 }
 
 struct AnalyserFactory {
@@ -63,9 +72,36 @@ struct AnalyserFactory {
   /// Where a Flutter asset is on this device.
   let locate: (String) -> URL?
 
+  let ready = ReadyObjects()
+
+  /// Loads the model of a detector of objects ahead of the camera. The others start fast enough.
+  func prepare(_ settings: DetectorSettings) throws {
+    guard settings.kind == .objects else { return }
+    let source = try self.source(of: settings)
+    try ready.prepare(source) { try load(source) }
+  }
+
+  private func load(_ source: URL) throws -> ObjectAnalyser.Loaded {
+    try ObjectAnalyser.Loaded { try self.models.model(at: source, units: $0) }
+  }
+
+  /// What a detector finds in a stored picture. A model that was prepared stays for the camera.
+  func finding(of settings: DetectorSettings, in picture: Picture) throws -> Finding {
+    if settings.kind == .objects,
+      let finding = try ready.lend(source(of: settings), { try ObjectAnalyser($0).analyse(picture) })
+    {
+      return finding
+    }
+
+    return try analyser(for: settings).analyse(picture)
+  }
+
   /// Ready to run: a system classifier and a model take half a second for the first
-  /// picture, so they get a black one here.
-  func analyser(for settings: DetectorSettings) throws -> Analyser {
+  /// picture, so they get a black one here. Throws `ReadyObjects.NotWanted` when `isWanted`
+  /// says no after the waiting for a model that was being prepared.
+  func analyser(
+    for settings: DetectorSettings, isWanted: () -> Bool = { true }
+  ) throws -> Analyser {
     let analyser: Analyser
     switch settings.kind {
     case .codes:
@@ -74,11 +110,14 @@ struct AnalyserFactory {
       return FrameAnalyser(maxSide: settings.maxSide, quality: settings.quality ?? 80)
     case .signals:
       return SignalAnalyser(side: settings.maxSide ?? 160)
+    case .flow:
+      return FlowAnalyser()
     case .objects:
       // It tries each unit with a picture itself.
       let source = try self.source(of: settings)
       let memory = settings.follow.map(FrameMemories.shared.memory(for:))
-      return try ObjectAnalyser(memory: memory) { try self.models.model(at: source, units: $0) }
+      return ObjectAnalyser(
+        memory: memory, try ready.take(source, isWanted: isWanted) ?? load(source))
     case .labels:
       analyser = try LabelAnalyser()
     case .model:
@@ -262,6 +301,9 @@ final class RunningDetector {
   private var analyser: Analyser?
   private var hasIssue = false
 
+  /// The turn of the last picture, in degrees. Used on the detector's queue.
+  private var lastAngle: Int?
+
   /// Called on the detector's own queue, for every frame it analysed, with when the camera took
   /// it in seconds.
   private let onFinding: (RunningDetector, Finding, TimeInterval) -> Void
@@ -281,9 +323,15 @@ final class RunningDetector {
     gate = FrameGate(every: settings.every)
     queue = DispatchQueue(label: "magic_camera.detector", qos: .userInitiated)
 
-    queue.async {
+    // Weak, so that one whose session closed during the loading is gone and takes no model.
+    queue.async { [weak self] in
+      let analyser = Result {
+        try factory.analyser(for: settings, isWanted: { self != nil })
+      }
+      guard let self = self else { return }
+
       do {
-        self.analyser = try factory.analyser(for: settings)
+        self.analyser = try analyser.get()
         self.gate.leave()
       } catch {
         // The gate stays shut: what cannot load is tried again by the next session.
@@ -297,9 +345,10 @@ final class RunningDetector {
     gate.every = next.every
   }
 
-  /// Takes the frame, or drops it, and answers which. `time` is in seconds.
+  /// Takes the frame, or drops it, and answers which. `time` is in seconds, `angle` the degrees that
+  /// the camera turned the frame by.
   @discardableResult
-  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval) -> Bool {
+  func offer(_ buffer: CVPixelBuffer, at time: TimeInterval, angle: Int = 0) -> Bool {
     // One that follows waits until Dart has answered for the frame before. That comes first, so
     // that a frame it cannot take does not count for its interval.
     let follows = made.follow != nil
@@ -312,16 +361,18 @@ final class RunningDetector {
     let offered = OfferedFrame(buffer)
     queue.async {
       defer { self.gate.leave() }
-      autoreleasepool { self.analyse(offered, at: time) }
+      autoreleasepool { self.analyse(offered, at: time, angle: angle) }
     }
     return true
   }
 
-  private func analyse(_ offered: OfferedFrame, at time: TimeInterval) {
+  private func analyse(_ offered: OfferedFrame, at time: TimeInterval, angle: Int) {
     var isHeld = false
     defer { if made.follow != nil && !isHeld { RawFrame.shared.release() } }
     guard let analyser = analyser else { return }
     let issue = made.issue
+    if angle != lastAngle { analyser.pictureTurned() }
+    lastAngle = angle
 
     do {
       let buffer: CVPixelBuffer

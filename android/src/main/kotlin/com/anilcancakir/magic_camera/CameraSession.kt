@@ -158,6 +158,9 @@ internal class CameraSession(
     /** Of the lens across the long side of its picture at zoom 1, null where unknown. */
     private var lensAngle: Double? = null
 
+    /** Whether the times of the frames count from the boot. Else they leave out the time asleep. */
+    private var isOnBootClock = false
+
     private val senses = Senses(context, handler, ::view)
 
     private val heat = HeatWatch(context, handler) { if (!isEnding) send("heat", it) }
@@ -314,6 +317,7 @@ internal class CameraSession(
                 .build()
         preview.setSurfaceProvider(main, texture)
         lensAngle = angleOf(info)
+        isOnBootClock = isOnBootClock(info)
 
         photos =
             ImageCapture
@@ -394,6 +398,11 @@ internal class CameraSession(
         return Math.toDegrees(2 * atan(long / 2.0 / focal.first()))
     }
 
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun isOnBootClock(info: CameraInfo): Boolean =
+        Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+
     private fun view(): Senses.View {
         val placement = texture.placement
 
@@ -405,6 +414,7 @@ internal class CameraSession(
             width = placement?.width ?: 3,
             height = placement?.height ?: 4,
             frames = delivered.get(),
+            isOnBootClock = isOnBootClock,
         )
     }
 

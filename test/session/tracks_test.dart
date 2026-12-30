@@ -33,6 +33,7 @@ Map<String, Object?> _linked(
   required List<Rect> boxes,
   Map<int, Offset> by = const <int, Offset>{},
   double score = 0.9,
+  List<int>? classes,
 }) => <String, Object?>{
   'boxes': Float32List.fromList(<double>[
     for (final Rect box in boxes) ...<double>[
@@ -43,7 +44,9 @@ Map<String, Object?> _linked(
     ],
   ]),
   'scores': Float32List.fromList(<double>[for (final _ in boxes) score]),
-  'indices': Int32List(boxes.length),
+  'indices': classes == null
+      ? Int32List(boxes.length)
+      : Int32List.fromList(classes),
   'took': 20,
   'unit': 'neural',
   'at': frame * 500,
@@ -132,6 +135,9 @@ void main() {
       expect(track.isConfirmed, isTrue);
       expect(track.object.label, 'cup');
       expect(track.bounds.left, closeTo(0.25, 1e-6));
+      expect(track.sightings, 4);
+      expect(track.bestScore, closeTo(0.9, 1e-6));
+      expect(track.isFound, isTrue);
       expect(events.whereType<TrackConfirmed>().single.track.id, 1);
       expect(
         events.whereType<ObjectsSeen>().last.linked,
@@ -149,6 +155,63 @@ void main() {
       );
       expect(session.state.value.of(_things).tracks.single.id, 1);
       expect(session.state.value.of(_things).tracks.single.isInView, isTrue);
+
+      await session.dispose();
+    });
+
+    testWidgets('follows only what the rules leave, objects says all', (
+      WidgetTester tester,
+    ) async {
+      const ObjectDetector ruled = ObjectDetector(
+        apple: 'things.mlpackage.tar',
+        android: 'things.tflite',
+        labels: <String>['thing', 'surface'],
+        follow: true,
+        rules: ObjectRules(never: <int>{1}),
+      );
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[ruled]),
+      );
+      await tester.pump();
+
+      await see(
+        tester,
+        _linked(1, boxes: <Rect>[_left, _right], classes: <int>[0, 1]),
+      );
+
+      final DetectorStatus status = session.state.value.of(ruled);
+      expect(status.tracks.single.object.label, 'thing');
+      expect(status.objects.map((CameraObject o) => o.label), <String>[
+        'thing',
+        'surface',
+      ]);
+
+      await session.dispose();
+    });
+
+    testWidgets('says that a place is only a guess', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_things]),
+      );
+      await tester.pump();
+      await see(tester, _linked(1, boxes: <Rect>[_left], score: 0.4));
+      await see(
+        tester,
+        _linked(
+          2,
+          boxes: const <Rect>[],
+          by: <int, Offset>{1: const Offset(0.1, 0)},
+        ),
+      );
+
+      final CameraTrack track = session.state.value.of(_things).tracks.single;
+      expect(track.isInView, isTrue);
+      expect(track.isFound, isFalse);
+      expect(track.bounds.left, closeTo(0.2, 0.005));
+      expect(track.sightings, 1);
+      expect(track.bestScore, closeTo(0.4, 1e-6));
 
       await session.dispose();
     });

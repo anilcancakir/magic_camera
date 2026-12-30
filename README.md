@@ -30,7 +30,7 @@
 | Package | [`magic_camera`](https://pub.dev/packages/magic_camera) |
 | Install | `flutter pub add magic_camera`, then the usage string on iOS and macOS |
 | Import | `package:magic_camera/magic_camera.dart` |
-| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CameraTracks`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `ObjectDetector`, `SignalDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
+| Entry points | `Camera` (facade), `CameraSession`, `CameraPage`, `CameraView`, `CameraFrame`, `CameraTracks`, `CodeDetector`, `LabelDetector`, `ModelDetector`, `ObjectDetector`, `SignalDetector`, `FlowDetector`, `FrameSampler`, `AutoCapture`, `FakeCamera` (what `Camera.fake` returns) |
 | Platforms | Android 7.0 (API 24) and later, iOS 15.0 and later, macOS 12.0 and later, and browsers over HTTPS or `localhost`. tvOS, Windows and Linux answer "not supported" |
 | Requires | Dart >=3.13, Flutter >=3.47. The app does not have to be a Magic app: there is no provider to register and no Magic boot to wait for |
 | Dependencies | `magic`, `dowel`, `crypto`, `web` |
@@ -167,6 +167,8 @@ Widget numberedThings(CameraSession session, ObjectDetector things) => CameraVie
   ),
 );
 ```
+
+Add a `FlowDetector` to the session, and each widget stays on its thing while the phone sweeps.
 
 `session.follow(SurfaceMark(points))` does the same for a flat surface you mark: it says where it is later, or that it is lost.
 

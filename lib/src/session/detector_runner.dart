@@ -91,7 +91,7 @@ class DetectorRunner {
       detector,
       detector.labelIn(reading),
     ),
-    FrameSampler() => const <CameraEvent>[],
+    FrameSampler() || FlowDetector() => const <CameraEvent>[],
   };
 
   List<CameraEvent> _hearObjects(

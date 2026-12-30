@@ -14,6 +14,7 @@ const ObjectDetector _things = ObjectDetector(
   labels: <String>['cup', 'plate'],
 );
 const SignalDetector _signals = SignalDetector();
+const FlowDetector _flow = FlowDetector();
 
 CameraObject _object(
   int index,
@@ -142,6 +143,55 @@ void main() {
       await session.dispose();
     });
 
+    testWidgets('points reach the drawing and nobody else', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = await open(
+        CameraSession(detect: <CameraDetector>[_signals, _flow]),
+      );
+      await tester.pump();
+      events.clear();
+      int told = 0;
+      session.state.addListener(() => told++);
+      const Map<int, Offset> points = <int, Offset>{7: Offset(0.25, 0.5)};
+
+      camera.seePoints(points);
+      await tester.pump();
+      expect(session.points.value!.numbers, <int>[7]);
+      expect(session.points.value!.points, <double>[0.25, 0.5]);
+      expect(session.points.value!.at, const Duration(milliseconds: 33));
+      expect(events, isEmpty);
+      expect(told, 0);
+
+      // Whatever starts the points anew takes the last ones away.
+      await session.mute(_flow);
+      expect(session.points.value, isNull);
+      await session.mute(_flow, muted: false);
+
+      camera.seePoints(points);
+      camera.turn(const Size(1920, 1080));
+      expect(session.points.value, isNull);
+
+      camera.seePoints(points);
+      camera.setIssue(DetectorKind.flow, DetectorIssue.pausedWhileRecording);
+      expect(session.points.value, isNull);
+      camera.seePoints(points);
+      expect(session.points.value, isNull, reason: 'it was on its way');
+      camera.setIssue(DetectorKind.flow, null);
+
+      camera.seePoints(points);
+      await session.setDetectors(<CameraDetector>[_signals]);
+      expect(session.points.value, isNull);
+      await session.setDetectors(<CameraDetector>[_flow]);
+
+      camera.seePoints(points);
+      expect(session.points.value, isNotNull);
+      await session.stop();
+      expect(session.points.value, isNull);
+
+      await session.dispose();
+    });
+
     testWidgets('a muted detector forgets', (WidgetTester tester) async {
       final CameraSession session = await open(
         CameraSession(detect: <CameraDetector>[_things]),
@@ -191,6 +241,16 @@ void main() {
       await session.dispose();
     });
 
+    testWidgets('prepares the models of objects and nothing else', (
+      WidgetTester tester,
+    ) async {
+      await Camera.prepare(<CameraDetector>[_signals, _flow]);
+      expect(camera.prepared, isEmpty);
+
+      await Camera.prepare(<CameraDetector>[_things, _signals]);
+      expect(camera.prepared, <String>['things.tflite']);
+    });
+
     testWidgets('reads a stored photo, and refuses signals on one', (
       WidgetTester tester,
     ) async {
@@ -208,6 +268,26 @@ void main() {
         Camera.read(photo, detect: <CameraDetector>[_signals]),
         throwsArgumentError,
       );
+      await expectLater(
+        Camera.read(photo, detect: <CameraDetector>[_flow]),
+        throwsArgumentError,
+      );
+    });
+
+    testWidgets('no points without a half for the platform', (
+      WidgetTester tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final CameraSession session = CameraSession(
+        detect: <CameraDetector>[_flow],
+      );
+
+      expect(
+        session.state.value.of(_flow).issue,
+        DetectorIssue.unsupportedPlatform,
+      );
+      debugDefaultTargetPlatformOverride = null;
+      await session.dispose();
     });
 
     testWidgets('neither runs without a half for the platform', (
@@ -341,6 +421,43 @@ void main() {
       expect(signals.gravity!.y, 1);
       expect(signals.lensAngle, 60.5);
       expect(signals.frames, 90);
+
+      await session.dispose();
+    });
+
+    testWidgets('reads the points and the turning of the phone', (
+      WidgetTester tester,
+    ) async {
+      final CameraSession session = CameraSession(
+        detect: <CameraDetector>[_flow],
+      );
+      await session.start();
+      expect(sent('flow')['every'], 33);
+
+      Future<void> report(List<Object?>? focal) =>
+          native.report('result', <String, Object?>{
+            'id': native.lastId,
+            'detector': native.keyOf('flow'),
+            'at': 86400000.25,
+            'numbers': Int32List.fromList(<int>[3, 9]),
+            'points': Float32List.fromList(<double>[0.25, 0.5, 0.75, 1]),
+            // More digits than 32 bits hold.
+            'turns': Float64List.fromList(<double>[86400000.125, 0.1, 0, -1]),
+            'focal': focal,
+          });
+
+      await report(<Object?>[1.25, 1]);
+      expect(
+        session.points.value!.at,
+        const Duration(milliseconds: 86400000, microseconds: 250),
+      );
+      expect(session.points.value!.numbers, <int>[3, 9]);
+      expect(session.points.value!.points, <double>[0.25, 0.5, 0.75, 1]);
+      expect(session.points.value!.turns, <double>[86400000.125, 0.1, 0, -1]);
+      expect(session.points.value!.focal, (x: 1.25, y: 1.0));
+
+      await report(null);
+      expect(session.points.value!.focal, isNull);
 
       await session.dispose();
     });

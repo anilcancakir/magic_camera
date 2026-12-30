@@ -87,6 +87,12 @@ final class CameraSession {
   private var detectors: [String: RunningDetector] = [:]
   private var earlyIssues: [[String: Any?]] = []
 
+  /// What the times of the frames are on, null for the clock of the device.
+  private var clock: CMClock?
+
+  /// The last turning that each detector told, by its key, on the sensor's clock.
+  private var toldTurnings: [String: TimeInterval] = [:]
+
   private var openAnswer: Answer<Any?>?
   private var captureAnswer: Answer<Any?>?
   private var recording: Recording?
@@ -181,6 +187,7 @@ final class CameraSession {
     tools.cameras.async {
       do {
         try self.camera.start(angle: angle)
+        self.readClock()
       } catch {
         DispatchQueue.main.async { self.failOpening(.of(error)) }
       }
@@ -190,6 +197,13 @@ final class CameraSession {
     DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
       self?.failOpening(CameraError(.failed, "The camera sent no picture."))
     }
+  }
+
+  /// Called on the queue of the cameras once the session runs and whenever its inputs changed: a
+  /// microphone can bring another clock.
+  private func readClock() {
+    let clock = camera.session.clock
+    DispatchQueue.main.async { self.clock = clock }
   }
 
   private func failOpening(_ error: CameraError) {
@@ -304,7 +318,7 @@ final class CameraSession {
     heatNotices = nil
     rotation = nil
     detectors = [:]
-    Senses.useGravity(false)
+    Senses.use(gravity: false, turning: false)
     tools.textures.unregisterTexture(textureId)
 
     openAnswer?(.failure(.closed))
@@ -364,7 +378,10 @@ final class CameraSession {
             DispatchQueue.main.async { self?.heard(reason, of: detector) }
           })
     }
-    Senses.useGravity(settings.contains { $0.kind == .signals })
+    Senses.use(
+      gravity: settings.contains { $0.kind == .signals },
+      turning: settings.contains { $0.kind == .flow })
+    toldTurnings = toldTurnings.filter { detectors[$0.key] != nil }
     pipeline.use(Array(detectors.values)) { DispatchQueue.main.async(execute: then) }
   }
 
@@ -384,6 +401,7 @@ final class CameraSession {
     result["detector"] = detector.settings.key
     result["at"] = time * 1000
     if case .signals = finding { result.merge(sensed) { $1 } }
+    if case .flow = finding { result.merge(turned(for: detector.settings.key)) { $1 } }
     if case .frame = finding {
       report("frame", result)
     } else {
@@ -398,6 +416,21 @@ final class CameraSession {
         quarterTurns: rotation?.quarterTurns ?? 0, isFront: device?.position == .front),
       "lensAngle": device.flatMap { Senses.lensAngle(of: $0, picture: size) },
       "frames": pipeline.delivered,
+    ]
+  }
+
+  /// What the followed points say beside the picture: how the device turned since the last time.
+  private func turned(for key: String) -> [String: Any?] {
+    let turns = Senses.turns(
+      after: toldTurnings[key], on: clock, quarterTurns: rotation?.quarterTurns ?? 0,
+      isFront: device?.position == .front)
+    toldTurnings[key] = turns.last
+    let angle = device.flatMap { Senses.lensAngle(of: $0, picture: size) }
+    return [
+      "turns": FlutterStandardTypedData(float64: turns.rows.withUnsafeBytes { Data($0) }),
+      "focal": angle.map {
+        pictureFocal(angle: $0, width: Double(size.width), height: Double(size.height))
+      },
     ]
   }
 
@@ -519,6 +552,7 @@ final class CameraSession {
         if audio && !self.camera.hasMicrophone {
           try self.camera.addMicrophone(pipeline: self.pipeline)
           recording.borrowsMicrophone = true
+          self.readClock()
         }
         let movie = try MovieWriter(
           url: self.tools.files.newMovie(),
@@ -587,7 +621,10 @@ final class CameraSession {
     self.recording = nil
     if phase == .live {
       tools.cameras.async {
-        if recording.borrowsMicrophone { self.camera.removeMicrophone() }
+        guard recording.borrowsMicrophone else { return }
+
+        self.camera.removeMicrophone()
+        self.readClock()
       }
     }
 
@@ -648,6 +685,14 @@ final class CameraSession {
   }
 }
 
+extension AVCaptureSession {
+  /// The one that the times of its frames are on.
+  fileprivate var clock: CMClock? {
+    if #available(iOS 15.4, macOS 12.3, *) { return synchronizationClock }
+    return masterClock
+  }
+}
+
 extension Finding {
   /// As the channel carries it, without the names of the session and the detector.
   var map: [String: Any?] {
@@ -691,6 +736,11 @@ extension Finding {
         "sharpness": found.sharpness, "brightness": found.brightness,
         "sideways": found.motion.sideways, "up": found.motion.up, "scale": found.motion.scale,
         "confidence": found.motion.confidence,
+      ]
+    case .flow(let found):
+      return [
+        "numbers": FlutterStandardTypedData(int32: found.numbers.withUnsafeBytes { Data($0) }),
+        "points": FlutterStandardTypedData(float32: found.points.withUnsafeBytes { Data($0) }),
       ]
     }
   }

@@ -155,6 +155,74 @@ for file in ["red_area.mlmodel", "red_area.mlpackage.tar"] {
   let none = objects(try model.analyse(.frame(redArea(640, 360, .zero))))
   check(none?.scores.isEmpty == true, "\(file) finds nothing without red")
 }
+
+let redArea1 = fixtures.appendingPathComponent("objects/red_area.mlmodel")
+let redArea2 = fixtures.appendingPathComponent("objects/red_area.mlpackage.tar")
+var loads = 0
+func loadRed() throws -> ObjectAnalyser.Loaded {
+  loads += 1
+  return try ObjectAnalyser.Loaded { try models.model(at: redArea1, units: $0) }
+}
+let ready = ReadyObjects()
+try ready.prepare(redArea1, loadRed)
+try ready.prepare(redArea1, loadRed)
+check(loads == 1, "a model held already is not loaded again", "\(loads)")
+check(try ready.take(redArea2) == nil, "a camera with another model gets none")
+let taken = try ready.take(redArea1)
+check(
+  try taken != nil && ready.take(redArea1) == nil, "one camera takes the model, the next gets none")
+if let taken = taken {
+  let found = objects(
+    try ObjectAnalyser(taken).analyse(.frame(redArea(640, 360, area))))
+  check(lies(found, at: area), "a model loaded ahead finds the red")
+}
+try ready.prepare(redArea1, loadRed)
+ready.drop()
+check(try ready.take(redArea1) == nil, "a dropped model is gone")
+
+/// Runs on a thread of its own; `wait` answers whether it ended within `seconds`.
+final class Aside<Answer> {
+  private let group = DispatchGroup()
+  private(set) var answer: Result<Answer, Error>?
+
+  init(_ work: @escaping () throws -> Answer) {
+    DispatchQueue.global().async(group: group) { self.answer = Result { try work() } }
+  }
+
+  func wait(_ seconds: Double = 20) -> Bool { group.wait(timeout: .now() + seconds) == .success }
+}
+
+let begun = DispatchSemaphore(value: 0)
+let released = DispatchSemaphore(value: 0)
+let slow = Aside {
+  try ready.prepare(redArea1) {
+    begun.signal()
+    released.wait()
+    return try loadRed()
+  }
+}
+begun.wait()
+let dropping = Aside { ready.drop() }
+check(dropping.wait(), "dropping does not wait for a model that loads")
+let elsewhere = Aside { try ready.take(redArea2) }
+check(elsewhere.wait(), "a camera with another model does not wait for it either")
+let closed = Aside { try ready.take(redArea1, isWanted: { false }) }
+check(!closed.wait(0.2), "a camera with that model waits")
+released.signal()
+check(slow.wait() && closed.wait(), "it goes on once the model has loaded")
+var isRefused = false
+if case .failure(let error)? = closed.answer { isRefused = error is ReadyObjects.NotWanted }
+check(isRefused, "a camera that closed meanwhile is told so")
+check(try ready.take(redArea1) != nil, "and leaves the model to the next one")
+
+let redThings = settings("objects", ["asset": "red_area.mlmodel"])
+try detection.prepare(redThings)
+let lent = objects(try detection.finding(of: redThings, in: .frame(redArea(640, 360, area))))
+check(lies(lent, at: area), "a stored picture is read with the model that was prepared")
+check(try detection.ready.take(redArea1) != nil, "and the camera still gets it")
+let unprepared = objects(try detection.finding(of: redThings, in: .frame(redArea(640, 360, area))))
+check(lies(unprepared, at: area), "without a prepared one it loads its own")
+check(try detection.ready.take(redArea1) == nil, "which nobody holds afterwards")
 for wrong in ["../red_or_blue.mlmodel", "red_area.tflite", "../other_7386.jpg"] {
   check(
     (try? detection.analyser(for: settings("objects", ["asset": wrong]))) == nil,
@@ -370,7 +438,7 @@ func render(_ number: Int, _ area: PictureArea) throws -> CGImage? {
   let order = RenderOrder(
     picture: number, area: area, drawing: Drawing(width: 40, height: 20, pad: 10), quality: 90)
   let jpeg = try answered { Pictures.shared.render(order, $0) }
-  return try jpeg.map(CGImage.stored)
+  return try jpeg.map { try CGImage.stored($0) }
 }
 
 let whole = try render(1, .whole)
@@ -387,6 +455,23 @@ check(
   isCut && gone == nil && cutOut.map { isRed($0, 0.5, 0.7) } == true
     && besideIt.map { isRed($0, 0.5, 0.7) } == false,
   "a cut stays when its picture goes, and keeps its place")
+
+let againKept = try keep(follow(wideRed, tries: 20)?.frame.frame, as: 4)
+let leftPart = PictureArea(left: 0, top: 0, right: 0.5, bottom: 1)
+let isCutTwice = try keep(
+  follow(wideRed, tries: 20)?.frame.frame, as: 5,
+  cuts: [
+    .init(from: 4, number: 6, area: rightPart, maxSide: 100),
+    .init(from: 9, number: 8, area: rightPart, maxSide: 100),
+    .init(from: 4, number: 7, area: leftPart, maxSide: 100),
+  ], drop: [4])
+let ofBoth = try [4, 5, 6, 7, 8].map {
+  try render($0, PictureArea(left: 0.3, top: 0.1, right: 0.45, bottom: 0.4))
+}
+check(
+  againKept && isCutTwice && ofBoth[0] == nil && ofBoth[4] == nil
+    && ofBoth[1...3].allSatisfy { $0.map { isRed($0, 0.5, 0.7) } == true },
+  "one order keeps a frame and cuts several parts of another")
 
 // MARK: - Text
 

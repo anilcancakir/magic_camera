@@ -45,6 +45,12 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
       let willTerminate = NSApplication.willTerminateNotification
     #endif
     notices.listen(willTerminate) { [weak self] _ in self?.closeAll() }
+
+    #if os(iOS)
+      notices.listen(UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
+        self?.analysers.ready.drop()
+      }
+    #endif
   }
 
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -104,6 +110,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
       }
     case "stopRecording":
       withSession(arguments, result) { $0.stopRecording(Self.answer(result)) }
+    case "prepare": prepare(arguments, result)
     case "read": read(arguments, result)
     case "pin":
       let key = arguments["follow"] as! Int
@@ -165,6 +172,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
 
   private func reset(_ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
+    analysers.ready.drop()
     closeAll {
       FrameMemories.shared.clear()
       Pictures.shared.clear()
@@ -196,12 +204,22 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     }
   }
 
+  /// A detector that does not load is left to the camera that opens with it, which reports why.
+  private func prepare(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
+    let analysers = self.analysers
+    let detectors = Self.detectors(in: arguments)
+    DispatchQueue.global(qos: .userInitiated).async {
+      detectors.forEach { try? analysers.prepare($0) }
+      DispatchQueue.main.async { result(nil) }
+    }
+  }
+
   /// Answers one result for every detector that reads something from a photo.
   private func read(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
     let analysers = self.analysers
     let detectors = Self.detectors(in: arguments).filter {
-      $0.kind != .frames && $0.kind != .signals
+      $0.kind != .frames && $0.kind != .signals && $0.kind != .flow
     }
     let path = arguments["path"] as? String
     let bytes = (arguments["bytes"] as? FlutterStandardTypedData)?.data
@@ -214,7 +232,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
 
         // One that cannot run says why, and the others still answer.
         return detectors.map { detector -> [String: Any?] in
-          let finding = Result { try analysers.analyser(for: detector).analyse(picture) }
+          let finding = Result { try analysers.finding(of: detector, in: picture) }
           var map = (try? finding.get().map) ?? ["reason": detector.issue]
           map["detector"] = detector.key
           return map

@@ -89,6 +89,12 @@ class Track {
   /// that one did not find it.
   int? get found => _found;
 
+  /// How often it was found with a score that a new one may begin on.
+  int get sightings => _sightings;
+
+  /// The highest score it was found with.
+  double get bestScore => _best;
+
   late TrackBox _shown;
   late Detection _detection;
   int? _found;
@@ -126,7 +132,9 @@ const double _startScore = 0.2;
 const int _mostFramesUnseen = 3;
 const int _nearKeys = 6;
 const int _leastShared = 14;
-const int _mostVotes = 5;
+// A pair keeps the votes of the links with the most points. More of them give
+// the median more to stand on, so that a few bad links do not settle it.
+const int _mostVotes = 9;
 const int _leastVotes = 2;
 const double _leastJoinLikeness = 0.35;
 const double _leastSameShare = 0.6;
@@ -434,6 +442,9 @@ class Tracker {
 
     final TrackBox? place = carryBox(from.on[id]!, link, from.size, to.size);
     if (place == null) return;
+    // A box laid beside every known thing says that the points are poor there,
+    // not that two things differ.
+    if (!to.on.values.any((TrackBox box) => likeness(place, box) > 0)) return;
 
     for (final MapEntry<int, TrackBox> other in to.on.entries) {
       if (!isHigher(other.key)) continue;

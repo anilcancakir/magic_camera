@@ -1,0 +1,9 @@
+# name picture frameWidth frameHeight left top width height detail
+sharp text 192 128 0 0 192 128 32613.0410
+blurred text_blurred 192 128 0 0 192 128 594.0336
+half_and_half text_half 192 128 0 0 192 128 31354.6641
+smaller_than_a_tile text 192 128 48 32 24 20 37059.8906
+a_rest_left_out text 192 128 0 0 72 112 32510.6387
+at_the_edge text 192 128 132 84 60 44 30659.7441
+large_portrait text 2160 3840 135 240 675 480 20644.0098
+large_landscape text_blurred 3840 2160 480 270 960 540 947.3635

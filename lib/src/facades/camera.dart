@@ -43,19 +43,40 @@ abstract final class Camera {
     bool ask = false,
   }) async => (await _platform()).permission(kind, ask: ask);
 
+  /// Loads the model of every [ObjectDetector] of [detect] ahead, so that the
+  /// session opened next finds things at once: call it on the page before the
+  /// camera. The first load after an install takes seconds.
+  ///
+  /// Completes once they are loaded. A session that opens meanwhile waits for
+  /// the same load. Apple platforms hold only the last model of [detect],
+  /// until a session takes it or the memory runs short; [read] uses it and
+  /// leaves it there. One that cannot load is left for the session to report.
+  /// Other detectors, and a browser, need no preparing. Throws a
+  /// [CameraException] where [isSupported] is false.
+  static Future<void> prepare(List<CameraDetector> detect) async {
+    final CameraPlatform platform = await _platform();
+    final List<DetectorRequest> requests = <DetectorRequest>[
+      for (final (int index, CameraDetector detector) in detect.indexed)
+        if (detector is ObjectDetector) ?detector.request('$index'),
+    ];
+    if (requests.isNotEmpty) await platform.prepare(requests);
+  }
+
   /// Looks once for [detect] in a photo that exists already. Needs no camera
   /// and no permission, and disturbs no session.
   ///
   /// Thresholds count, and times and windows do not. Throws an [ArgumentError]
-  /// for a [FrameSampler] or a [SignalDetector], and a [CameraException] where
-  /// [isSupported] is false or the file is no picture.
+  /// for a [FrameSampler], a [SignalDetector] or a [FlowDetector], and a
+  /// [CameraException] where [isSupported] is false or the file is no picture.
   static Future<CameraReading> read(
     MagicFile file, {
     required List<CameraDetector> detect,
   }) async {
     if (detect.any(
       (CameraDetector detector) =>
-          detector is FrameSampler || detector is SignalDetector,
+          detector is FrameSampler ||
+          detector is SignalDetector ||
+          detector is FlowDetector,
     )) {
       throw ArgumentError.value(detect, 'detect', 'A photo has no frames');
     }
@@ -95,7 +116,9 @@ abstract final class Camera {
             took: reading.took,
             unit: reading.unit,
           ),
-          FrameSampler() || SignalDetector() => const DetectorStatus(),
+          FrameSampler() ||
+          SignalDetector() ||
+          FlowDetector() => const DetectorStatus(),
         },
     });
   }

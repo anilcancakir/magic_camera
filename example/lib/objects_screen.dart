@@ -24,6 +24,8 @@ const SignalDetector _signals = SignalDetector(
   every: Duration(milliseconds: 100),
 );
 
+const FlowDetector _points = FlowDetector();
+
 const Duration _take = Duration(minutes: 3);
 
 /// Frames every thing the object detector finds under the id it keeps. A tap on
@@ -38,7 +40,7 @@ class ObjectsScreen extends StatefulWidget {
 
 class _ObjectsScreenState extends State<ObjectsScreen> {
   final CameraSession _session = CameraSession(
-    detect: <CameraDetector>[_objects, _signals],
+    detect: <CameraDetector>[_objects, _signals, _points],
     // Cut-outs and text come from these frames.
     analysis: CameraAnalysis.fullHd,
     prepareText: true,

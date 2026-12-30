@@ -116,11 +116,17 @@ struct Grey {
   }
 }
 
-/// The long side of the grey copy that the sharpness of one box is read from.
-private let boxSide = 160
+/// Over this short side of the picture, a box is made smaller before its detail is read.
+private let detailShortSide = 1440
 
-/// The sharpness of each of `boxes` (left, top, width and height of each, from 0 to 1) in a picture
-/// of `width` by `height`, from the pixels of the box alone: every one it touches.
+/// The side of the tiles whose detail is weighed.
+private let detailTile = 32
+
+/// The detail of each of `boxes` (left, top, width and height of each, from 0 to 1) in a picture of
+/// `width` by `height`, from the pixels of the box alone, every one it touches: 0 for one flat
+/// colour, without an upper limit. It is the 90th percentile of the variance of the Laplacian in
+/// tiles of 32 pixels, as OpenCV reads it, after an area mean has made a box of a picture with a
+/// short side over 1440 pixels smaller by that share.
 func boxSharpness(
   _ boxes: [Float], width: Int, height: Int, luma: (Int, Int) -> Int
 ) -> [Float] {
@@ -131,14 +137,120 @@ func boxSharpness(
     return (first, min(max(Int((to - 1e-6).rounded(.up)), first + 1), pixels) - first)
   }
 
+  let short = min(width, height)
+  let factor = short > detailShortSide ? Double(detailShortSide) / Double(short) : 1
   return stride(from: 0, to: boxes.count, by: 4).map { at in
     let across = span(boxes[at], boxes[at + 2], of: width)
     let down = span(boxes[at + 1], boxes[at + 3], of: height)
-    let grey = Grey.of(width: across.count, height: down.count, side: boxSide) { x, y in
-      luma(across.first + x, down.first + y)
-    }
-    return Float(grey.sharpness)
+    let columns = shares(of: across.count, by: factor)
+    let rows = shares(of: down.count, by: factor)
+    let grey = shrunk(columns, rows, left: across.first, top: down.first, luma: luma)
+    return Float(detail(grey, width: columns.made, height: rows.made))
   }
+}
+
+/// The part of the picture that `luma` gives from `left` and `top`, made smaller by the shares of
+/// its sides.
+private func shrunk(
+  _ columns: (made: Int, parts: [(from: Int, into: Int, weight: Float)]),
+  _ rows: (made: Int, parts: [(from: Int, into: Int, weight: Float)]),
+  left: Int, top: Int, luma: (Int, Int) -> Int
+) -> [Float] {
+  let line = UnsafeMutableBufferPointer<Float>.allocate(capacity: columns.made)
+  defer { line.deallocate() }
+  var lineOf = -1
+  return [Float](unsafeUninitializedCapacity: columns.made * rows.made) { sums, made in
+    sums.initialize(repeating: 0)
+    for row in rows.parts {
+      // A row that goes into two smaller ones is read and summed across only once.
+      if row.from != lineOf {
+        lineOf = row.from
+        line.initialize(repeating: 0)
+        for column in columns.parts {
+          line[column.into] += column.weight * Float(luma(left + column.from, top + row.from))
+        }
+      }
+      let start = row.into * columns.made
+      for x in 0..<columns.made { sums[start + x] += row.weight * line[x] }
+    }
+    made = columns.made * rows.made
+  }
+}
+
+/// Which pixels of a side of `length` go into each pixel of a side made smaller by `factor`, and by
+/// what share: OpenCV's area mean. A `factor` of 1 copies.
+private func shares(of length: Int, by factor: Double) -> (
+  made: Int, parts: [(from: Int, into: Int, weight: Float)]
+) {
+  let scale = 1 / factor
+  let made = max(1, Int((Double(length) * factor).rounded(.toNearestOrEven)))
+  var parts: [(from: Int, into: Int, weight: Float)] = []
+  parts.reserveCapacity(length + 2 * made)
+  for into in 0..<made {
+    let from = Double(into) * scale
+    let to = from + scale
+    let cell = min(scale, Double(length) - from)
+    let last = min(Int(to.rounded(.down)), length - 1)
+    let first = min(Int(from.rounded(.up)), last)
+    if Double(first) - from > 1e-3 {
+      parts.append((first - 1, into, Float((Double(first) - from) / cell)))
+    }
+    for whole in first..<last { parts.append((whole, into, Float(1 / cell))) }
+    if to - Double(last) > 1e-3 {
+      parts.append((last, into, Float(min(to - Double(last), 1, cell) / cell)))
+    }
+  }
+  return (made, parts)
+}
+
+/// The 90th percentile, between the two nearest, of the variance of the Laplacian in each tile of
+/// `sums`, rounded to whole values as OpenCV's picture of bytes holds them. A rest of 16 pixels or
+/// less at the right or bottom is left out.
+private func detail(_ sums: [Float], width: Int, height: Int) -> Double {
+  // With a border of one pixel: beyond an edge lies the pixel one inside it, as OpenCV reflects.
+  let stride = width + 2
+  var grey = [Int32](repeating: 0, count: stride * (height + 2))
+  for y in 0..<height {
+    let row = (y + 1) * stride
+    for x in 0..<width { grey[row + 1 + x] = Int32(sums[y * width + x].rounded(.toNearestOrEven)) }
+    grey[row] = grey[row + min(2, width)]
+    grey[row + width + 1] = grey[row + max(width - 1, 1)]
+  }
+  for x in 0..<stride {
+    grey[x] = grey[min(2, height) * stride + x]
+    grey[(height + 1) * stride + x] = grey[max(height - 1, 1) * stride + x]
+  }
+
+  var spreads: [Double] = []
+  grey.withUnsafeBufferPointer { grey in
+    for top in Swift.stride(from: 0, to: max(height - detailTile / 2, 1), by: detailTile) {
+      for left in Swift.stride(from: 0, to: max(width - detailTile / 2, 1), by: detailTile) {
+        let right = min(left + detailTile, width)
+        let bottom = min(top + detailTile, height)
+        // A tile of the largest edges squared still fits 32 bits.
+        var sum: Int32 = 0
+        var squares: Int32 = 0
+        for y in top..<bottom {
+          let row = (y + 1) * stride + 1
+          for at in row + left..<row + right {
+            let edge =
+              grey[at &- stride] &+ grey[at &+ stride] &+ grey[at &- 1] &+ grey[at &+ 1]
+              &- 4 &* grey[at]
+            sum &+= edge
+            squares &+= edge &* edge
+          }
+        }
+        let count = Double((right - left) * (bottom - top))
+        let mean = Double(sum) / count
+        spreads.append(Double(squares) / count - mean * mean)
+      }
+    }
+  }
+  spreads.sort()
+  let rank = 0.9 * Double(spreads.count - 1)
+  let below = Int(rank)
+  let above = min(below + 1, spreads.count - 1)
+  return spreads[below] + (rank - Double(below)) * (spreads[above] - spreads[below])
 }
 
 /// As `CameraMotion` of Dart.

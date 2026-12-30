@@ -70,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the Apple half's geometry, signals, pictures, detectors, links and movies
+      - name: Test the Apple half's geometry, signals, pictures, detectors, links, flow and movies
         if: matrix.platform == 'macos'
         env:
           SOURCES: darwin/magic_camera/Sources/magic_camera
@@ -81,10 +81,13 @@ jobs:
           "$RUNNER_TEMP/signals" test/fixtures
           swiftc -swift-version 5 "$SOURCES/Composer.swift" test/darwin/Checks.swift test/darwin/pictures/main.swift -o "$RUNNER_TEMP/pictures"
           "$RUNNER_TEMP/pictures" test/fixtures
-          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" "$SOURCES/ObjectMath.swift" "$SOURCES/ObjectAnalyser.swift" "$SOURCES/Signals.swift" "$SOURCES/SignalAnalyser.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" "$SOURCES/Tar.swift" "$SOURCES/Composer.swift" "$SOURCES/RawFrame.swift" "$SOURCES/Pictures.swift" "$SOURCES/TextReading.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
+          swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" "$SOURCES/ObjectMath.swift" "$SOURCES/ObjectAnalyser.swift" "$SOURCES/Signals.swift" "$SOURCES/SignalAnalyser.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" "$SOURCES/Tar.swift" "$SOURCES/Composer.swift" "$SOURCES/RawFrame.swift" "$SOURCES/Pictures.swift" "$SOURCES/TextReading.swift" "$SOURCES/Flow.swift" "$SOURCES/FlowAnalyser.swift" test/darwin/Checks.swift test/darwin/detectors/main.swift -o "$RUNNER_TEMP/detectors"
           "$RUNNER_TEMP/detectors" test/fixtures
           swiftc -O -swift-version 5 "$SOURCES/Signals.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" test/darwin/Checks.swift test/darwin/links/main.swift -o "$RUNNER_TEMP/links"
           "$RUNNER_TEMP/links" test/fixtures
+          swiftc -O -wmo -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/FrameGate.swift" "$SOURCES/Picture.swift" "$SOURCES/ModelStore.swift" "$SOURCES/Detector.swift" "$SOURCES/ObjectMath.swift" "$SOURCES/ObjectAnalyser.swift" "$SOURCES/Signals.swift" "$SOURCES/SignalAnalyser.swift" "$SOURCES/Features.swift" "$SOURCES/Linking.swift" "$SOURCES/FrameMemory.swift" "$SOURCES/Tar.swift" "$SOURCES/Composer.swift" "$SOURCES/RawFrame.swift" "$SOURCES/Pictures.swift" "$SOURCES/TextReading.swift" "$SOURCES/Flow.swift" "$SOURCES/FlowAnalyser.swift" "$SOURCES/Senses.swift" test/darwin/Checks.swift test/darwin/flow/main.swift -o "$RUNNER_TEMP/flow"
+          "$RUNNER_TEMP/flow"
+          "$RUNNER_TEMP/flow" time
           swiftc -swift-version 5 "$SOURCES/Geometry.swift" "$SOURCES/Picture.swift" "$SOURCES/MovieWriter.swift" test/darwin/Checks.swift test/darwin/movie/main.swift -o "$RUNNER_TEMP/movie"
           "$RUNNER_TEMP/movie"
 

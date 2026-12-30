@@ -93,7 +93,7 @@ A detector whose library is off answers `DetectorIssue.missingLibrary`. See [Pla
 <a name="web"></a>
 ## Web
 
-A browser needs HTTPS or `localhost`. Preview, photos, video and codes need nothing else; `ObjectDetector` and `SignalDetector` do not run in a browser. `LabelDetector` and `ModelDetector` need an engine and a model in the app's `web/magic_camera/`:
+A browser needs HTTPS or `localhost`. Preview, photos, video and codes need nothing else; `ObjectDetector`, `SignalDetector` and `FlowDetector` do not run in a browser. `LabelDetector` and `ModelDetector` need an engine and a model in the app's `web/magic_camera/`:
 
 ```bash
 dart run magic:dowel install

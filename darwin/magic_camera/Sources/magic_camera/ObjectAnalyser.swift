@@ -40,18 +40,27 @@ struct Followed {
 /// The app's own detection model. The picture is prepared here and not by Vision, whose default
 /// cuts its edges away.
 final class ObjectAnalyser: Analyser {
+  /// A model that has run once.
+  struct Loaded {
+    fileprivate let model: Fallback<MLComputeUnits, ObjectModel>
+
+    /// Tries all units, then the graphics chip without the neural engine, then the processor,
+    /// each with one picture.
+    init(_ load: @escaping (MLComputeUnits) throws -> MLModel) throws {
+      model = try Fallback([.all, .cpuAndGPU, .cpuOnly]) { units in
+        let model = try ObjectModel(load(units))
+        _ = try model.find(.blank())
+        return model
+      }
+    }
+  }
+
   private let model: Fallback<MLComputeUnits, ObjectModel>
   private let memory: FrameMemory?
 
-  /// Tries all units, then the graphics chip without the neural engine, then the processor, each
-  /// with one picture.
-  init(memory: FrameMemory? = nil, load: @escaping (MLComputeUnits) throws -> MLModel) throws {
+  init(memory: FrameMemory? = nil, _ loaded: Loaded) {
     self.memory = memory
-    model = try Fallback([.all, .cpuAndGPU, .cpuOnly]) { units in
-      let model = try ObjectModel(load(units))
-      _ = try model.find(.blank())
-      return model
-    }
+    model = loaded.model
   }
 
   func analyse(_ picture: Picture) throws -> Finding {
@@ -98,6 +107,88 @@ final class ObjectAnalyser: Analyser {
     }
     return true
   }()
+}
+
+/// The detection model an app asked for before its camera opens. Only the last one is held, until
+/// one camera takes it: a model runs on one thread at a time.
+final class ReadyObjects {
+  /// A camera that closed while it waited.
+  struct NotWanted: Error {}
+
+  /// Locked for moments only, never while a model loads or runs.
+  private let state = NSCondition()
+
+  /// Null while there is a `busy` one.
+  private var ready: (source: URL, model: ObjectAnalyser.Loaded)?
+
+  /// Where the model comes from that loads now or reads a stored picture.
+  private var busy: URL?
+
+  /// Blocks while it loads, unless that model is held already.
+  func prepare(_ source: URL, _ load: () throws -> ObjectAnalyser.Loaded) throws {
+    state.lock()
+    while busy != nil { state.wait() }
+    guard ready?.source != source else {
+      state.unlock()
+      return
+    }
+    ready = nil
+    busy = source
+    state.unlock()
+
+    var loaded: ObjectAnalyser.Loaded?
+    defer { hold(loaded, from: source) }
+    loaded = try load()
+  }
+
+  /// Waits while that model loads, so that a camera which opens meanwhile does not load it a
+  /// second time. Null when another model or none is held. Throws `NotWanted` when `isWanted`
+  /// says no after the waiting, and leaves the model to the next camera.
+  func take(_ source: URL, isWanted: () -> Bool = { true }) throws -> ObjectAnalyser.Loaded? {
+    state.lock()
+    defer { state.unlock() }
+    while busy == source { state.wait() }
+    guard isWanted() else { throw NotWanted() }
+    guard let held = ready, held.source == source else { return nil }
+    ready = nil
+    return held.model
+  }
+
+  /// Runs `use` with the model and holds it again afterwards: a stored picture must not use up
+  /// what waits for the camera. Null, without a run, when another model or none is held.
+  func lend<Answer>(
+    _ source: URL, _ use: (ObjectAnalyser.Loaded) throws -> Answer
+  ) throws -> Answer? {
+    guard let model = borrow(source) else { return nil }
+    defer { hold(model, from: source) }
+    return try use(model)
+  }
+
+  /// One that loads at the moment stays: a camera is about to need it.
+  func drop() {
+    state.lock()
+    defer { state.unlock() }
+    ready = nil
+  }
+
+  private func borrow(_ source: URL) -> ObjectAnalyser.Loaded? {
+    state.lock()
+    defer { state.unlock() }
+    while busy == source { state.wait() }
+    guard let held = ready, held.source == source else { return nil }
+    ready = nil
+    busy = source
+    return held.model
+  }
+
+  /// Ends what made `source` busy.
+  private func hold(_ model: ObjectAnalyser.Loaded?, from source: URL) {
+    state.lock()
+    defer { state.unlock() }
+    ready = model.map { (source, $0) }
+    busy = nil
+    state.broadcast()
+  }
 }
 
 /// One loaded model with what its input needs.

@@ -10,11 +10,12 @@ import 'package:magic_camera/src/tracking/tracker.dart';
 
 import 'drawn_scene.dart';
 
-/// A grid of spots that moved by ([right], [down]) of the picture.
-PointLink shift(double right, double down) => PointLink(
+/// A grid of spots that moved by ([right], [down]) of the picture, of 10 times
+/// [rows] points.
+PointLink shift(double right, double down, {int rows = 10}) => PointLink(
   Float32List.fromList(<double>[
     for (int x = 0; x < 10; x++)
-      for (int y = 0; y < 10; y++) ...<double>[
+      for (int y = 0; y < rows; y++) ...<double>[
         x / 10,
         y / 10,
         x / 10 + right,
@@ -28,10 +29,11 @@ LinkedFrame frame(
   List<Detection> detections, {
   Map<int, PointLink> links = const <int, PointLink>{},
   int? dropped,
+  bool? isKey,
 }) => LinkedFrame(
   frame: number,
   dropped: dropped,
-  isKey: number % 3 == 0,
+  isKey: isKey ?? number % 3 == 0,
   size: DrawnScene.size,
   at: Duration(milliseconds: 500 * number),
   detections: detections,
@@ -44,6 +46,47 @@ Tracker tracker() {
   int id = 0;
 
   return Tracker(nextId: () => ++id);
+}
+
+/// The joins after the cup got a second id, next to a thing that is never
+/// confirmed, and then one key frame laid the box of the first id into the
+/// second once along each of [votes], in that order.
+List<Join> joinsAfter(List<PointLink> votes) {
+  const Detection other = Detection(TrackBox(0.7, 0.4, 0.9, 0.5), 0.3, 0);
+  final Tracker rules = tracker();
+  // 1. The first id, over one key frame a vote.
+  for (int i = 0; i < votes.length; i++) {
+    rules.hear(
+      frame(
+        i,
+        const <Detection>[cup],
+        links: <int, PointLink>{if (i > 0) i - 1: shift(0, 0)},
+        isKey: true,
+      ),
+    );
+  }
+  // 2. The second one: nothing links it to those frames.
+  for (int i = 100; i < 103; i++) {
+    rules.hear(
+      frame(
+        i,
+        const <Detection>[cup, other],
+        links: <int, PointLink>{i - 1: shift(0, 0)},
+      ),
+    );
+  }
+  // 3. The frame that sees both again.
+  rules.hear(
+    frame(
+      103,
+      const <Detection>[cup, other],
+      links: <int, PointLink>{102: shift(0, 0), ...votes.asMap()},
+      isKey: true,
+    ),
+  );
+  rules.joinAll();
+
+  return rules.takeJoins();
 }
 
 void main() {
@@ -224,6 +267,30 @@ void main() {
       );
 
       expect(rules.tracks.single.isInView, isFalse);
+    });
+
+    test('a box laid beside every known thing gives no vote', () {
+      expect(
+        joinsAfter(<PointLink>[
+          shift(0, 0),
+          shift(0, 0),
+          shift(0, 0.3),
+          shift(0, 0.3),
+          shift(0, 0.3),
+        ]),
+        <Join>[(kept: 1, gone: 2)],
+      );
+    });
+
+    test('keeps 9 votes, those of the links with the most points', () {
+      // Strong votes on the other thing, then weaker ones on the second id.
+      List<Join> after(int against, int inFavour) => joinsAfter(<PointLink>[
+        for (int i = 0; i < against; i++) shift(0.3, 0),
+        for (int i = 0; i < inFavour; i++) shift(0, 0, rows: 8),
+      ]);
+
+      expect(after(4, 5), <Join>[(kept: 1, gone: 2)]);
+      expect(after(5, 6), isEmpty);
     });
 
     test('20 things, away and back, with noise and missing boxes', () {

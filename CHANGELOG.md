@@ -6,10 +6,19 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `Camera.prepare(detect)` loads the model of an `ObjectDetector` before the camera opens, so that the first look comes with the first picture instead of seconds later. iOS and macOS hold one model, the last. `FakeCamera.prepared` says what was asked for.
+- On Apple platforms `FlowDetector` reads every second line of a 4K frame: a fifth of the time for its grey copy, with the points within a fifth of a pixel of where they were.
+- `ObjectDetector(rules:)` with `ObjectRules`: rules over the boxes of one frame that take wrong finds out before tracking, by class number, size and the other boxes (never a thing, only when wide, small or large, too large, part of a thing, the same thing twice). Null by default, which changes nothing; it needs `follow`.
 - The screen neither dims nor locks while a camera is live, on Android, iOS, macOS and in a browser with screen wake locks. `CameraSession(keepScreenOn: false)` and `CameraPage(keepScreenOn: false)` leave it to the device. An app that kept its screen on before the camera opened goes on doing so after it closed.
+- `FlowDetector`, on Android, iOS and macOS: follows hundreds of points of the picture 30 times a second and reads how the phone turns. With one in the session `CameraTracks` keeps every frame on its own thing while the camera moves, also when a detection arrives late, and lets frames fade in and out instead of jumping. It asks for no permission, and without it nothing changes.
+- `CameraTracks(shows:)` says which tracks get a frame, and `CameraTrack` tells `sightings`, `bestScore` and `isFound`, so that an app can show a thing before it is confirmed.
+- `FakeCamera.seePoints`.
 
 ### Changed
 
+- `CameraDetector` has a new kind. An app that switches over all of them needs a case for `FlowDetector`, and one that switches over `DetectorKind` for `flow`.
+- The views kept of a track are the ones it can be read best in: the side of its box times the root of the detail in it, which Android, iOS and macOS now read from the box's own pixels instead of a copy of 160 pixels. A view cut by the edge of the picture counts fully, and a new one replaces another from 1.1 times as good. At most 6 whole frames are held instead of 12, and every view in a frame that goes is kept as a cut.
+- Two ids of one thing are joined more often after the camera comes back: a frame in which a thing meets nothing known no longer speaks against it.
 - iOS: the back camera zooms out to the ultra-wide lens. `CameraAbilities.minZoom` is 0.5 there instead of 1, as on Android, and a pinch in `CameraPage` reaches it. A session still opens at 1 with the main lens. `CameraResolution.max` without video keeps the main lens alone and `minZoom` 1, because the two lenses together do not give its largest photos.
 - iOS: `CameraSignals.lensAngle` is the angle after the system has straightened the picture of a wide lens.
 

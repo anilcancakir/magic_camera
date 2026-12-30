@@ -232,7 +232,16 @@ Widget namedThings(CameraSession session, ObjectDetector things) => CameraView(
 
 - Put it in the `builder` of the `CameraView` of the same session, so that it covers exactly the view. `detector` is one with `follow: true`.
 - `builder` gets the box of the track as its size and runs when the tracks change, not for every shown frame. Only tracks in view are built. Without a `builder`, each confirmed track gets a thin rounded frame.
-- With a `SignalDetector` in the session, the places follow the picture on every shown frame; without one they jump with each frame of the object detector.
+- `shows` says which tracks get a frame. `shows: (track) => track.isConfirmed || track.sightings >= 2` shows a thing from its second sighting.
+- What moves the places depends on the session:
+
+| In the session | The places |
+|:---------------|:-----------|
+| `FlowDetector` | Each stays on its own thing on every shown frame, also while the phone turns. A widget fades in, and fades out when its thing is covered or gone |
+| `SignalDetector` only | All move together with the picture |
+| Neither | They jump with each frame of the object detector |
+
+A `FlowDetector` that stops reporting hands over to the next row. It works on every frame of the camera, so judge it in a profile or release build: a debug build on Apple is far too slow for it.
 
 <a name="windows"></a>
 ## Windows
@@ -256,6 +265,7 @@ A window is placed each time it is needed, so it follows a widget that moves or 
 | A scanner on your own `Route<String>` with the default shutter | The shutter pops the route with a `MagicFile`. Use `shutterBuilder: CameraPage.removed` or give `onCapture` |
 | Expecting the default frame with no detector and no window | There is nothing to aim at, so there is none |
 | `CameraTracks` shows nothing | The detector needs `follow: true`, and the default frame waits for a confirmed track |
+| `CameraTracks` widgets lag behind on a phone | Add `const FlowDetector()` to the session's `detect` |
 
 <a name="related-documentation"></a>
 ## Related Documentation

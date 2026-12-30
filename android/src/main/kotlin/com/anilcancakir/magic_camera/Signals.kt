@@ -2,9 +2,12 @@ package com.anilcancakir.magic_camera
 
 import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -98,6 +101,109 @@ private inline fun lostByBlur(
     }
 
     return if (differences == 0L) 0.0 else lost.toDouble() / differences
+}
+
+/** Over this short side of the picture, a box is made smaller before its detail is read. */
+internal const val DETAIL_SHORT_SIDE = 1440
+
+/** The side of the tiles whose detail is weighed. */
+private const val DETAIL_TILE = 32
+
+/** Which pixels of a side go into each of [made] pixels of a smaller one, and by what share. */
+internal class Shares(
+    val made: Int,
+    val from: IntArray,
+    val into: IntArray,
+    val weight: FloatArray,
+)
+
+/** Of a side of [length] pixels made smaller by [factor], as OpenCV's area mean does. A [factor] of 1 copies. */
+internal fun sharesOf(
+    length: Int,
+    factor: Double,
+): Shares {
+    val scale = 1 / factor
+    val made = max(1, round(length * factor).toInt())
+    val from = IntArray(length + 2 * made)
+    val into = IntArray(from.size)
+    val weight = FloatArray(from.size)
+    var count = 0
+
+    fun add(
+        pixel: Int,
+        target: Int,
+        share: Double,
+    ) {
+        from[count] = pixel
+        into[count] = target
+        weight[count] = share.toFloat()
+        count++
+    }
+
+    for (target in 0 until made) {
+        val start = target * scale
+        val end = start + scale
+        val cell = min(scale, length - start)
+        val last = min(floor(end).toInt(), length - 1)
+        val first = min(ceil(start).toInt(), last)
+        if (first - start > 1e-3) add(first - 1, target, (first - start) / cell)
+        for (whole in first until last) add(whole, target, 1 / cell)
+        if (end - last > 1e-3) add(last, target, minOf(end - last, 1.0, cell) / cell)
+    }
+
+    return Shares(made, from.copyOf(count), into.copyOf(count), weight.copyOf(count))
+}
+
+/**
+ * The 90th percentile, between the two nearest, of the variance of the Laplacian in each tile of
+ * [grey]. A rest of 16 pixels or less at the right or bottom is left out. Beyond an edge of the
+ * picture lies the pixel one inside it.
+ */
+internal fun detailOf(
+    grey: FloatArray,
+    width: Int,
+    height: Int,
+): Double {
+    fun inside(
+        at: Int,
+        length: Int,
+    ): Int =
+        when {
+            length == 1 -> 0
+            at < 0 -> 1
+            at >= length -> length - 2
+            else -> at
+        }
+
+    val spreads = mutableListOf<Double>()
+    for (top in 0 until max(height - DETAIL_TILE / 2, 1) step DETAIL_TILE) {
+        for (left in 0 until max(width - DETAIL_TILE / 2, 1) step DETAIL_TILE) {
+            val right = min(left + DETAIL_TILE, width)
+            val bottom = min(top + DETAIL_TILE, height)
+            var sum = 0.0
+            var squares = 0.0
+            for (y in top until bottom) {
+                val above = inside(y - 1, height) * width
+                val below = inside(y + 1, height) * width
+                val row = y * width
+                for (x in left until right) {
+                    val edge =
+                        grey[above + x] + grey[below + x] + grey[row + inside(x - 1, width)] +
+                            grey[row + inside(x + 1, width)] - 4 * grey[row + x]
+                    sum += edge.toDouble()
+                    squares += (edge * edge).toDouble()
+                }
+            }
+            val count = ((right - left) * (bottom - top)).toDouble()
+            spreads += squares / count - (sum / count) * (sum / count)
+        }
+    }
+    spreads.sort()
+    val rank = 0.9 * (spreads.size - 1)
+    val below = rank.toInt()
+    val above = min(below + 1, spreads.size - 1)
+
+    return spreads[below] + (rank - below) * (spreads[above] - spreads[below])
 }
 
 /** The grey picture and its halves, until the long side is small enough to search in. */

@@ -11,20 +11,74 @@ enum Senses {
   #if os(iOS)
     /// One for the process, as Apple asks.
     private static let motion = CMMotionManager()
+
+    /// Where the turnings arrive, whatever the main thread does meanwhile.
+    private static let arrivals: OperationQueue = {
+      let queue = OperationQueue()
+      queue.maxConcurrentOperationCount = 1
+      queue.qualityOfService = .userInteractive
+      return queue
+    }()
+    private static var isTurningKept = false
   #endif
 
-  /// Runs the sensor only while a detector reads it.
-  static func useGravity(_ isWanted: Bool) {
-    #if os(iOS)
-      guard motion.isDeviceMotionAvailable, motion.isDeviceMotionActive != isWanted else { return }
+  /// Empty where the device has no sensor.
+  private static let turnings = TurnLog()
 
-      if isWanted {
+  /// Runs the sensor only while a detector reads it: for `gravity` as it is now, and three times as
+  /// often for `turning`, of which every sample is kept.
+  static func use(gravity: Bool, turning: Bool) {
+    #if os(iOS)
+      let isWanted = gravity || turning
+      guard motion.isDeviceMotionAvailable,
+        motion.isDeviceMotionActive != isWanted || isTurningKept != turning
+      else { return }
+
+      if motion.isDeviceMotionActive { motion.stopDeviceMotionUpdates() }
+      isTurningKept = turning
+      turnings.clear()
+      if turning {
+        motion.deviceMotionUpdateInterval = 1 / 100
+        motion.startDeviceMotionUpdates(to: arrivals) { sample, _ in
+          // Without one there is an error, and nothing to keep.
+          guard let sample = sample else { return }
+
+          let rate = sample.rotationRate
+          turnings.add(Turning(at: sample.timestamp, x: rate.x, y: rate.y, z: rate.z))
+        }
+      } else if gravity {
         motion.deviceMotionUpdateInterval = 1 / 30
         motion.startDeviceMotionUpdates()
-      } else {
-        motion.stopDeviceMotionUpdates()
       }
     #endif
+  }
+
+  /// The turnings that came after `last`, which is on the sensor's own clock, all without one. In
+  /// rows of 4 as the channel carries them: ms on the camera's `clock`, then rad/s about the axes of
+  /// the upright picture.
+  static func turns(
+    after last: TimeInterval?, on clock: (any CMSyncProtocol)?, quarterTurns: Int, isFront: Bool
+  ) -> (rows: [Double], last: TimeInterval?) {
+    let samples = turnings.after(last)
+    let rows = samples.flatMap {
+      [time($0.at, on: clock) * 1000]
+        + pictureTurning(
+          x: $0.x, y: $0.y, z: $0.z, quarterTurns: quarterTurns, isFront: isFront)
+    }
+    return (rows, samples.last?.at ?? last)
+  }
+
+  /// What the camera's `clock` shows at `seconds` after the boot of the device.
+  ///
+  /// The motion sensor counts from the boot, without the time asleep, which is what the host's clock
+  /// does. The times of the frames are on the clock of the capture session: that is the host's too
+  /// for a camera alone, and can be the one of the microphone with sound. Null is the host's.
+  static func time(_ seconds: TimeInterval, on clock: (any CMSyncProtocol)?) -> TimeInterval {
+    guard let clock = clock else { return seconds }
+
+    let host = CMClockGetHostTimeClock()
+    let time = CMTime(seconds: seconds, preferredTimescale: 1_000_000_000)
+    return host.convertTime(time, to: clock).seconds
   }
 
   /// In the axes of the upright picture, null where the device has no sensor.

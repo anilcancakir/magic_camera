@@ -36,7 +36,7 @@ final class SignalAnalyser: Analyser {
     }
   }
 
-  /// The sharpness of each of `boxes`: left, top, width and height of each, from 0 to 1.
+  /// The detail of each of `boxes`, left, top, width and height of each, as `boxSharpness` reads it.
   static func sharpness(of boxes: [Float], in buffer: CVPixelBuffer) throws -> [Float] {
     try reading(buffer) { width, height, luma in
       boxSharpness(boxes, width: width, height: height, luma: luma)

@@ -4,6 +4,7 @@ import 'dart:ui';
 import '../detectors/camera_detector.dart';
 import '../detectors/camera_result.dart';
 import '../platform/native_event.dart';
+import '../tracking/object_rules.dart';
 import '../tracking/point_link.dart';
 import '../tracking/surface.dart';
 import '../tracking/track_box.dart';
@@ -73,29 +74,32 @@ class ObjectFollower {
     required bool Function(Rect bounds) isInside,
   }) {
     final NativeLink link = reading.link!;
+    final FrameSize size = (width: link.size.width, height: link.size.height);
+    final ObjectRules? rules = detector.rules;
+    final List<Detection> finds = <Detection>[
+      for (final CameraObject object in detector.followedIn(
+        reading,
+        isInside: isInside,
+      ))
+        Detection(
+          TrackBox(
+            object.bounds.left,
+            object.bounds.top,
+            object.bounds.right,
+            object.bounds.bottom,
+          ),
+          object.confidence,
+          object.index,
+          object,
+        ),
+    ];
     final LinkedFrame frame = LinkedFrame(
       frame: link.frame,
       isKey: link.isKey,
       dropped: link.dropped,
-      size: (width: link.size.width, height: link.size.height),
+      size: size,
       at: reading.at ?? Duration.zero,
-      detections: <Detection>[
-        for (final CameraObject object in detector.followedIn(
-          reading,
-          isInside: isInside,
-        ))
-          Detection(
-            TrackBox(
-              object.bounds.left,
-              object.bounds.top,
-              object.bounds.right,
-              object.bounds.bottom,
-            ),
-            object.confidence,
-            object.index,
-            object,
-          ),
-      ],
+      detections: rules?.kept(finds, size) ?? finds,
       links: <int, PointLink>{
         for (final MapEntry<int, Float32List> one in link.links.entries)
           one.key: PointLink(one.value),
@@ -118,7 +122,7 @@ class ObjectFollower {
           if (track.isConfirmed && track.found != null)
             track.id: Sighting(
               frame.detections[track.found!].box,
-              _sharpnessOf(
+              _detailOf(
                 reading,
                 (frame.detections[track.found!].data! as CameraObject).bounds,
               ),
@@ -139,17 +143,15 @@ class ObjectFollower {
     ];
   }
 
-  /// How sharp the object at [bounds] was, which the reading says in the order
-  /// of its objects.
-  static double _sharpnessOf(NativeReading reading, Rect bounds) {
-    final Float32List? sharpness = reading.link!.sharpness;
+  /// The detail of the box of the object at [bounds], which the reading says in
+  /// the order of its objects.
+  static double _detailOf(NativeReading reading, Rect bounds) {
+    final Float32List? detail = reading.link!.sharpness;
     final int at = reading.objects.indexWhere(
       (CameraObject object) => object.bounds == bounds,
     );
 
-    return sharpness == null || at < 0 || at >= sharpness.length
-        ? 0
-        : sharpness[at];
+    return detail == null || at < 0 || at >= detail.length ? 0 : detail[at];
   }
 
   /// Set once a test says the tracks, which the rules then leave alone.
@@ -185,9 +187,12 @@ class ObjectFollower {
     return _report(scripted.tracks, scripted.joins);
   }
 
-  /// Does a portion of the joining.
-  List<CameraEvent> join(int steps) {
-    _tracker.work(steps);
+  /// Does the joining that fits into [time], and a little at least.
+  List<CameraEvent> join(Duration time) {
+    final Stopwatch clock = Stopwatch()..start();
+    do {
+      _tracker.work(16);
+    } while (_tracker.hasWork && clock.elapsed < time);
 
     return _changes();
   }
@@ -214,6 +219,9 @@ class ObjectFollower {
               ),
               isConfirmed: track.isConfirmed,
               isInView: track.isInView,
+              sightings: track.sightings,
+              bestScore: track.bestScore,
+              isFound: track.found != null,
             ),
       ]..sort((a, b) => a.id.compareTo(b.id)),
       <(int, int)>[for (final Join one in joins) (one.kept, one.gone)],
@@ -268,6 +276,9 @@ class ObjectFollower {
             object: track.object,
             bounds: track.bounds,
             isInView: false,
+            sightings: track.sightings,
+            bestScore: track.bestScore,
+            isFound: false,
           ),
     ]);
 

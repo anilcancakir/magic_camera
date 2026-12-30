@@ -25,10 +25,13 @@ class PictureStoreTest {
                 if (isBroken) null else picture(it.area)
             },
             cut = { _, cut ->
+                steps += "raw frame free: ${isRawFree()}"
                 steps += "cut ${cut.from} as ${cut.number}"
                 if (isBroken) null else picture(cut.area)
             },
         )
+
+    private fun isRawFree(): Boolean = raw.take().also { if (it) raw.release() }
 
     private fun picture(area: Box) = KeptPicture(ByteArray(0), 0, false, area)
 
@@ -95,14 +98,14 @@ class PictureStoreTest {
     }
 
     @Test
-    fun `cuts from a picture that goes with the same call, then keeps the frame`() {
+    fun `keeps the frame, then cuts from a picture that goes with the same call`() {
         assertTrue(keep(frame = 1, number = 10))
         hold(2)
         steps.clear()
 
         assertTrue(keep(2, 11, listOf(cut(10, 12)), listOf(10)))
 
-        assertEquals(listOf("cut 10 as 12", "encode"), steps)
+        assertEquals(listOf("encode", "raw frame free: true", "cut 10 as 12"), steps)
         assertNull(store[10])
         assertEquals(Box.WHOLE, store[11]!!.area)
         assertEquals(0.5, store[12]!!.area.right, 0.0)

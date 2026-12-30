@@ -12,6 +12,7 @@ import '../detectors/camera_result.dart';
 import '../platform/camera_platform.dart';
 import '../platform/native_event.dart';
 import '../tracking/point_link.dart';
+import '../tracking/steady.dart';
 import '../tracking/surface.dart';
 import '../window/camera_viewport.dart';
 import '../window/camera_window.dart';
@@ -123,6 +124,9 @@ class CameraSession {
   Timer? _joining;
 
   final MotionTrail _trail = MotionTrail();
+  final ValueNotifier<PictureReport?> _points = ValueNotifier<PictureReport?>(
+    null,
+  );
 
   /// The device as of the last [start].
   CameraHub? _hub;
@@ -208,6 +212,7 @@ class CameraSession {
     _letGo(keepRecording: false);
     unawaited(_events.close());
     _state.dispose();
+    _points.dispose();
 
     return _closed;
   }
@@ -492,6 +497,7 @@ class CameraSession {
     _heat = CameraHeat.normal;
     _heatRule.reset();
     _trail.clear();
+    _restartPoints();
     for (final DetectorRunner runner in _runners) {
       runner.clear().map(SurfaceLost.new).forEach(_emit);
     }
@@ -546,6 +552,7 @@ class CameraSession {
     if (runner.isMuted == muted) return;
 
     runner.isMuted = muted;
+    if (detector is FlowDetector) _restartPoints();
     runner.restart().map(SurfaceLost.new).forEach(_emit);
     _watchHold();
     _refresh();
@@ -575,6 +582,7 @@ class CameraSession {
             ),
     ];
     for (final DetectorRunner removed in before.values) {
+      if (removed.detector is FlowDetector) _restartPoints();
       removed.clear().map(SurfaceLost.new).forEach(_emit);
       if (removed.follower case final ObjectFollower follower) {
         follower.surfaces.clear();
@@ -638,13 +646,19 @@ class CameraSession {
       case _ when _picture == null:
         return;
       case NativePicture():
-        _picture = _picture!.copyWith(
+        final CameraPicture before = _picture!;
+        _picture = before.copyWith(
           size: event.size,
           quarterTurns: event.quarterTurns,
           mirrored: event.mirrored,
           analysisSize: event.analysisSize,
         );
         _refresh();
+        // After the state, where a listener sees that the picture turned.
+        if (event.size != before.size ||
+            event.quarterTurns != before.quarterTurns) {
+          _restartPoints();
+        }
       case NativeResult():
         _heardResult(event.reading);
       case NativeFrame():
@@ -683,6 +697,7 @@ class CameraSession {
 
     runner.issue = event.issue;
     if (event.issue != null) {
+      if (runner.detector is FlowDetector) _restartPoints();
       runner.clear().map(SurfaceLost.new).forEach(_emit);
     }
     _watchHold();
@@ -693,6 +708,14 @@ class CameraSession {
   void _heardResult(NativeReading reading) {
     final DetectorRunner? runner = _running(reading.detector);
     if (runner == null) return;
+    if (reading.points case final PictureReport points) {
+      // Only the drawing hears of it, 30 times a second. One that was on its
+      // way when the detector stopped is late.
+      if (runner.issue == null && identical(runner, _first<FlowDetector>())) {
+        _points.value = points;
+      }
+      return;
+    }
 
     final bool wasPresent = runner.status.isPresent;
     final Set<int> pins = runner.follower?.surfaces.pins ?? const <int>{};
@@ -703,14 +726,8 @@ class CameraSession {
     );
     // Each signal detector measures motion since its own last frame, so the
     // trail follows one of them.
-    final DetectorRunner? source = _runners
-        .where(
-          (DetectorRunner runner) =>
-              runner.detector is SignalDetector && !runner.isMuted,
-        )
-        .firstOrNull;
     if (reading.signals case final CameraSignals signals
-        when identical(runner, source)) {
+        when identical(runner, _first<SignalDetector>())) {
       if (reading.at case final Duration at) _trail.add(signals, at);
     }
 
@@ -739,6 +756,15 @@ class CameraSession {
     _watchHold();
     _refresh();
     events.forEach(_emit);
+  }
+
+  /// The one of several detectors of a kind whose reports are followed.
+  DetectorRunner? _first<T extends CameraDetector>() => _runners
+      .where((DetectorRunner runner) => runner.detector is T && !runner.isMuted)
+      .firstOrNull;
+
+  void _restartPoints() {
+    if (!_isDisposed) _points.value = null;
   }
 
   /// Whether a new track may begin on the frame taken at [at]: not on a
@@ -793,8 +819,9 @@ class CameraSession {
     }
   }
 
-  /// Small pieces of work, far under a frame's time together.
-  static const int _joinPortion = 16;
+  /// Far under a frame's time. A portion can wait for the next frame on a busy
+  /// phone, so many small ones would take a minute for what is done in 10 ms.
+  static const Duration _joinPortion = Duration(milliseconds: 4);
 
   void _scheduleJoining() {
     if (_joining != null ||
@@ -976,6 +1003,12 @@ class CameraSession {
   @internal
   PictureMove motionSince(Duration at, {Duration ahead = Duration.zero}) =>
       _trail.since(at, ahead: ahead);
+
+  /// The points of the newest picture, from the first `FlowDetector` that is
+  /// not muted. Null before the first, and again whenever they start anew: the
+  /// detector stopped, the camera closed or the picture turned.
+  @internal
+  ValueListenable<PictureReport?> get points => _points;
 
   /// When the frame was taken that [detector] found its tracks in, null before
   /// the first.

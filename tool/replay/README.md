@@ -16,7 +16,7 @@ dart tool/replay/replay.dart detections.json links.json ids.json plan.json
 swiftc -O -swift-version 5 $S/Composer.swift $S/Geometry.swift $S/Picture.swift $S/RawFrame.swift $S/Pictures.swift $S/TextReading.swift tool/replay/pictures/main.swift -o /tmp/pictures && mkdir -p out && /tmp/pictures movie.mov plan.json out
 ```
 
-`links.json` holds for each time how the frame links, its size, and under `sharpness` how sharp each box is.
+`links.json` holds for each time how the frame links, its size, and under `sharpness` the detail of each box, as `boxSharpness` reads it.
 
 `ids.json` holds `frames`, one list of `{"box", "id", "confirmed"}` for each time, with the ids as they stand at the end, and `joins`, the `[kept, gone]` pairs found on the way.
 

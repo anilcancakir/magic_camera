@@ -55,8 +55,8 @@ internal class PictureStore(
     operator fun get(number: Long): KeptPicture? = pictures[number]
 
     /**
-     * Cuts, then drops, then keeps the raw [frame] as the picture [number], and lets go of it either
-     * way. Calls [onDone] once, on [queue] or at once, with false when it was to be kept and is gone.
+     * Keeps the raw [frame] as the picture [number] and lets go of it either way, then cuts, then
+     * drops. Calls [onDone] once, on [queue] or at once, with false when it was to be kept and is gone.
      */
     fun keep(
         frame: Long?,
@@ -71,13 +71,14 @@ internal class PictureStore(
         // Now, as its second must not run out while the queue is behind.
         val claimed = if (number == null) null else frame?.let(raw::claim)
         queue.execute {
+            // First, because no other frame is analysed before the raw one is free.
             val isKept =
                 try {
-                    change(cuts, drop)
                     number == null || store(claimed, number)
                 } finally {
                     if (claimed != null) raw.release()
                 }
+            change(cuts, drop)
             onDone(isKept)
         }
     }

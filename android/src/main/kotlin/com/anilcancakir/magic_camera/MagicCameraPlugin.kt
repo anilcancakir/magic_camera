@@ -58,6 +58,9 @@ class MagicCameraPlugin :
     /** Apart from [work]: a model that loads would hold up the photos and videos of a session. */
     private val reads = singleThread("magic_camera reads")
 
+    /** Apart from [reads]: a code in a stored photo need not wait for a model of objects. */
+    private val prepares = singleThread("magic_camera prepares")
+
     /** Behind everything else: one text takes long, and nobody waits for it. */
     private val texts = singleThread("magic_camera texts", Thread.MIN_PRIORITY)
 
@@ -142,6 +145,7 @@ class MagicCameraPlugin :
             "capture" -> capture(call, result)
             "startRecording" -> startRecording(call, result)
             "stopRecording" -> sessionOf(call, result)?.stopRecording(result)
+            "prepare" -> prepare(call, result)
             "read" -> read(call, result)
             "keep" -> keep(call, result)
             "render" -> render(call, result)
@@ -323,12 +327,28 @@ class MagicCameraPlugin :
     // Stored photos
     // ---------------------------------------------------------------------------
 
+    /**
+     * Loads the models of objects, which [Readers] keeps from then on. One that does not load is
+     * left to the camera that opens with it, which reports why.
+     */
+    private fun prepare(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val specs = call.detectors.filter { it.kind == DetectorKind.OBJECTS && it.kind.isAvailable }
+        prepares.execute {
+            val blank = Picture.Photo(Bitmap.createBitmap(BLANK_SIDE, BLANK_SIDE, Bitmap.Config.ARGB_8888))
+            specs.forEach { readingOf(blank, it) }
+            main.execute { result.success(null) }
+        }
+    }
+
     /** Reads a photo with one detector after the other. */
     private fun read(
         call: MethodCall,
         result: MethodChannel.Result,
     ) {
-        val specs = call.detectors.filter { it.kind != DetectorKind.FRAMES && it.kind != DetectorKind.SIGNALS }
+        val specs = call.detectors.filter { it.kind.readsPhotos }
         val path = call.argument<String>("path")
         val bytes = call.argument<ByteArray>("bytes")
         reads.execute {
@@ -555,6 +575,9 @@ class MagicCameraPlugin :
 
 /** ML Kit reads no picture with a shorter side. */
 private const val LEAST_TEXT_SIDE = 32
+
+/** Of the picture a model runs on while it is prepared, in pixels. */
+private const val BLANK_SIDE = 64
 
 private val TEXT =
     DetectorSpec(

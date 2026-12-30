@@ -78,30 +78,105 @@ class Nv21Test {
         assertArrayEquals(intArrayOf(grey, red), pixels.colours)
     }
 
-    @Test
-    fun `the sharpness of a box is that of its part alone`() {
-        fun fixture(name: String): ByteArray {
-            val bytes = File("../test/fixtures/signals/$name.pgm").readBytes()
+    /** A PGM of any size, as `make_signal_fixtures.py` writes them. */
+    private class Page(
+        val width: Int,
+        val height: Int,
+        val bytes: ByteArray,
+    )
 
-            return bytes.copyOfRange("P5\n160 120\n255\n".length, bytes.size)
+    private fun page(name: String): Page {
+        val all = File("../test/fixtures/signals/$name.pgm").readBytes()
+        val ends = all.indices.filter { all[it] == '\n'.code.toByte() }
+        val (width, height) = String(all.copyOfRange(ends[0] + 1, ends[1])).split(" ").map(String::toInt)
+
+        return Page(width, height, all.copyOfRange(ends[2] + 1, all.size))
+    }
+
+    /** A frame of [page] repeated, which lies turned in the buffer so that [turns] make it upright again. */
+    private fun frameOf(
+        page: Page,
+        width: Int,
+        height: Int,
+        turns: Int = 0,
+    ): Nv21 {
+        val isOnItsSide = turns % 2 == 1
+        val across = if (isOnItsSide) height else width
+        val down = if (isOnItsSide) width else height
+        val bytes = ByteArray(Nv21.sizeOf(across, down))
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val (sensorX, sensorY) =
+                    when (turns) {
+                        1 -> y to width - 1 - x
+                        2 -> width - 1 - x to height - 1 - y
+                        3 -> height - 1 - y to x
+                        else -> x to y
+                    }
+                bytes[sensorY * across + sensorX] = page.bytes[(y % page.height) * page.width + x % page.width]
+            }
         }
-        // The sharp picture above the blurred one.
-        val frame = Nv21(160, 240, fixture("sharp") + fixture("blurred") + ByteArray(160 * 120) { 128.toByte() })
 
-        assertEquals(0.806, frame.boxSharpness(Box(0.0, 0.0, 1.0, 0.5), turns = 0), 0.005)
-        assertEquals(0.302, frame.boxSharpness(Box(0.0, 0.5, 1.0, 1.0), turns = 0), 0.005)
-        // Turned clockwise, the lower half is the left one.
-        assertEquals(0.302, frame.boxSharpness(Box(0.0, 0.0, 0.5, 1.0), turns = 1), 0.005)
-        assertEquals(0.806, frame.boxSharpness(Box(0.5, 0.0, 1.0, 1.0), turns = 1), 0.005)
+        return Nv21(across, down, bytes)
+    }
+
+    private fun boxOf(
+        frameWidth: Int,
+        frameHeight: Int,
+        left: Int,
+        top: Int,
+        width: Int,
+        height: Int,
+    ) = Box(
+        left.toDouble() / frameWidth,
+        top.toDouble() / frameHeight,
+        (left + width).toDouble() / frameWidth,
+        (top + height).toDouble() / frameHeight,
+    )
+
+    @Test
+    fun `the detail of a box is that of OpenCV`() {
+        val cases = File("../test/fixtures/signals/detail.txt").readLines().filterNot { it.startsWith("#") }
+        assertEquals(8, cases.size)
+        for (line in cases) {
+            val fields = line.split(" ")
+            val numbers = fields.subList(2, 8).map(String::toInt)
+            val (frameWidth, frameHeight) = numbers
+            val frame = frameOf(page(fields[1]), frameWidth, frameHeight)
+            val expected = fields[8].toDouble()
+            val box = boxOf(frameWidth, frameHeight, numbers[2], numbers[3], numbers[4], numbers[5])
+
+            val found = frame.boxSharpness(box, turns = 0)
+
+            assertEquals(fields[0], expected, found, 0.01 * expected)
+        }
     }
 
     @Test
-    fun `a box beyond the edge has the sharpness of what is on the frame`() {
-        // Dots that a blur takes away.
-        val frame = Nv21(32, 32, ByteArray(Nv21.sizeOf(32, 32)) { if ((it + it / 32) % 2 == 0) 0 else 100 })
+    fun `the detail of a box does not depend on the turn`() {
+        val page = page("text")
+        val box = boxOf(192, 128, 6, 10, 90, 62)
+        val upright = frameOf(page, 192, 128).boxSharpness(box, turns = 0)
+
+        for (turns in 1..3) {
+            assertEquals("turns $turns", upright, frameOf(page, 192, 128, turns).boxSharpness(box, turns), 0.0)
+        }
+    }
+
+    @Test
+    fun `a box beyond the edge has the detail of what is on the frame`() {
+        val frame = frameOf(page("text"), 192, 128)
         val inside = frame.boxSharpness(Box(0.5, 0.0, 1.0, 1.0), turns = 0)
 
-        assertTrue(inside > 0.8)
+        assertTrue(inside > 1000)
         assertEquals(inside, frame.boxSharpness(Box(0.5, -0.5, 1.5, 1.0), turns = 0), 0.0)
+    }
+
+    @Test
+    fun `a flat box and one of one pixel have no detail`() {
+        val frame = Nv21(100, 100, ByteArray(Nv21.sizeOf(100, 100)) { 90 })
+
+        assertEquals(0.0, frame.boxSharpness(Box(0.0, 0.0, 1.0, 1.0), turns = 0), 0.0)
+        assertEquals(0.0, frame.boxSharpness(Box(0.5, 0.5, 0.51, 0.51), turns = 0), 0.0)
     }
 }

@@ -10,6 +10,7 @@ A detector is something a session looks for while the picture runs: bar codes, l
 - [Objects](#objects)
 - [The Model File](#the-model-file)
 - [Tracks](#tracks)
+    - [Rules](#rules)
 - [Surfaces](#surfaces)
 - [Pictures and Text](#pictures-and-text)
 - [Signals](#signals)
@@ -52,6 +53,7 @@ A detector holds settings only, and a session tells two apart by identity: keep 
 | `ModelDetector` | Your classifier model | `threshold` 0.5, same times as labels |
 | `ObjectDetector` | Things and their places, with your detection model. Not on the web | `threshold` 0.35, `most` 100, `every` 200 ms |
 | `SignalDetector` | Sharpness, brightness, motion, gravity, lens angle. Not on the web | `side` 160, `every` 100 ms |
+| `FlowDetector` | Points of the picture and the phone's turning, for [`CameraTracks`](screen.md#camera-tracks). Not on the web | `every` 33 ms |
 | `FrameSampler` | Nothing: hands you JPEG frames | `every` 1 s, `maxSide` 720, `quality` 70 |
 
 `every` is the shortest time between two analysed frames. A slower device takes longer; frames are dropped, never queued. `state.value.of(detector)` gives `issue`, `isMuted`, `codes`, `label`, `isPresent`, `objects`, `took`, `unit` and `signals`.
@@ -153,6 +155,8 @@ A `CameraObject` has `label`, `index`, `confidence` and `bounds`, from 0 to 1 in
 
 `apple` or `android` is enough; a platform without a file, and the web, say `unsupportedPlatform`. On Android it needs `magic_camera.objects=true`, see [Installation](../getting-started/installation.md#android). `Camera.read` finds the objects of a stored photo.
 
+The model loads when the camera opens, which takes seconds the first time after an install: the picture runs, and nothing is found yet. Call `Camera.prepare(<CameraDetector>[things])` on the page before, and the next session takes the loaded model over. A session that opens before it is done waits for the same load. iOS and macOS hold one prepared model, the last, until a session takes it or the memory runs short; `Camera.read` uses it and leaves it there. While `took` and `issue` of `state.value.of(things)` are both null, nothing was looked at yet, which an app can show as getting ready.
+
 <a name="the-model-file"></a>
 ## The Model File
 
@@ -222,6 +226,8 @@ Future<CameraSession> track(Map<int, String> names) async {
 | `bounds` | Where it is in the frame analysed last; for one out of view, where it was seen last |
 | `isConfirmed` | Found `confirmSightings` (3) times over at least `confirmAfter` (1 s), once with `confirmScore` (0.35) or more |
 | `isInView` | Whether it is in the picture |
+| `sightings`, `bestScore` | How often it was found, and the highest score it had |
+| `isFound` | Whether the frame analysed last found it. If not, `bounds` is where it should be |
 
 | Event | When |
 |:------|:-----|
@@ -242,6 +248,37 @@ Tracking has thresholds of its own: it reads every box from 0.15, begins an id f
 | `dispose` | Gone with the session |
 
 Linking a frame to earlier ones costs time beside the model: `ObjectsSeen.linked` says how long. It runs on the detector's own worker, so a slow phone analyses fewer frames and the preview stays as it was.
+
+<a name="rules"></a>
+### Rules
+
+A model sees boxes where there is no thing: a surface, a whole view, a part of something or the same thing twice. `rules` takes such boxes out before tracking, so none of them gets an id. It needs `follow: true`.
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const ObjectDetector things = ObjectDetector(
+  apple: 'assets/things.mlpackage.tar',
+  android: 'assets/things.tflite',
+  labels: <String>['thing', 'surface', 'board'],
+  follow: true,
+  rules: ObjectRules(never: <int>{1}, neverWide: <int>{2}),
+);
+```
+
+`ObjectRules` judges a box by its class number, its size and the other boxes. A share of the picture is the area of the box over that of the whole picture. The rules run in this order, each over what the one before left:
+
+| Setting | What goes |
+|:--------|:----------|
+| `never` | A box of these classes |
+| `neverWide`, `wideRatio` (3) | A box of these classes over `wideRatio` times as wide as high, in pixels |
+| `neverSmall`, `smallUnder` (0.03) | A box of these classes under that share of the picture |
+| `neverLarge`, `largeOver` (0.1) | A box of these classes over that share |
+| `largest` (0.4) | Any box over that share, a thing held close to the lens too |
+| `partInside` (0.9), `partSize` (0.25), `holderLargest` (0.15) | A part: it lies to `partInside` in another box of at most `holderLargest` of the picture, is under `partSize` of its size and less sure |
+| `twiceInside` (0.85), `twiceSize` (0.5) | The less sure of two boxes of which the smaller is over `twiceSize` of the larger and lies in it to over `twiceInside` |
+
+The class sets are empty by default, the size limits are not. `tracks` show what the rules leave; `ObjectsSeen.objects` and `state.value.of(things).objects` hold everything the model found. Without `rules` nothing changes.
 
 <a name="surfaces"></a>
 ## Surfaces
@@ -304,7 +341,7 @@ Future<void> look(CameraSession session) async {
 }
 ```
 
-The session keeps up to 3 views of every confirmed track: large, sharp and not cut by the edge of the picture. At most 12 whole frames are held, as JPEGs; beyond that the frame that is missed least is cut down to its things. `session.release(track)` drops a track's views and keeps none of it from then on. Another camera, a new detector object and `dispose` drop them all.
+The session keeps up to 3 views of every confirmed track: large and full of fine detail, so that it can be read best. At most 6 whole frames are held, as JPEGs; beyond that the frame that is missed least is cut down to its things, every view in it kept as a cut. `session.release(track)` drops a track's views and keeps none of it from then on. Another camera, a new detector object and `dispose` drop them all.
 
 | Method | Answers |
 |:-------|:--------|

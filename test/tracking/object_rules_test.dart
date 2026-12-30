@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:magic_camera/magic_camera.dart';
+import 'package:magic_camera/src/tracking/object_rules.dart';
 import 'package:magic_camera/src/tracking/point_link.dart';
 import 'package:magic_camera/src/tracking/track_box.dart';
 import 'package:magic_camera/src/tracking/tracker.dart';

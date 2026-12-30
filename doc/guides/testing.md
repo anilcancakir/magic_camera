@@ -60,6 +60,7 @@ Each `see` is one analysed frame, and only detectors of that kind hear it. It th
 | `seeNothing()` | One empty frame for every detector but the signals |
 | `sendFrame(bytes, size:)` | A frame for the `FrameSampler`s |
 | `setStored(codes:, labels:, objects:, issue:)` | What `Camera.read` finds |
+| `prepared` | The model files `Camera.prepare` was asked for |
 | `setTrackPicture(id, bytes)`, `setText(id, lines)` | What `cutOut`, `regions` and `readText` answer for a track |
 | `viewDelay`, `viewFailure` | How long they take, and why they fail |
 | `framesKept` | How many whole frames are held for them, at most 6 |

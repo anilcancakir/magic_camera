@@ -136,6 +136,14 @@ class _FoodCameraState extends State<FoodCamera> {
 }
 ```
 
+Load a detection model on the page before the camera, so that the first look needs no seconds:
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+Future<void> getReady(ObjectDetector things) => Camera.prepare(<CameraDetector>[things]);
+```
+
 Read a stored photo:
 
 ```dart

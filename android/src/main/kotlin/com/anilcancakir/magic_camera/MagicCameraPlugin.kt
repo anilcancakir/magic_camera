@@ -58,6 +58,9 @@ class MagicCameraPlugin :
     /** Apart from [work]: a model that loads would hold up the photos and videos of a session. */
     private val reads = singleThread("magic_camera reads")
 
+    /** Apart from [reads]: a code in a stored photo need not wait for a model of objects. */
+    private val prepares = singleThread("magic_camera prepares")
+
     /** Behind everything else: one text takes long, and nobody waits for it. */
     private val texts = singleThread("magic_camera texts", Thread.MIN_PRIORITY)
 
@@ -324,7 +327,6 @@ class MagicCameraPlugin :
     // Stored photos
     // ---------------------------------------------------------------------------
 
-    /** Reads a photo with one detector after the other. */
     /**
      * Loads the models of objects, which [Readers] keeps from then on. One that does not load is
      * left to the camera that opens with it, which reports why.
@@ -334,13 +336,14 @@ class MagicCameraPlugin :
         result: MethodChannel.Result,
     ) {
         val specs = call.detectors.filter { it.kind == DetectorKind.OBJECTS && it.kind.isAvailable }
-        reads.execute {
+        prepares.execute {
             val blank = Picture.Photo(Bitmap.createBitmap(BLANK_SIDE, BLANK_SIDE, Bitmap.Config.ARGB_8888))
             specs.forEach { readingOf(blank, it) }
             main.execute { result.success(null) }
         }
     }
 
+    /** Reads a photo with one detector after the other. */
     private fun read(
         call: MethodCall,
         result: MethodChannel.Result,

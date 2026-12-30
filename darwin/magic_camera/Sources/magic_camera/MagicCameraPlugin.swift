@@ -48,7 +48,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
 
     #if os(iOS)
       notices.listen(UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
-        self?.dropReady()
+        self?.analysers.ready.drop()
       }
     #endif
   }
@@ -172,7 +172,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
 
   private func reset(_ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
-    dropReady()
+    analysers.ready.drop()
     closeAll {
       FrameMemories.shared.clear()
       Pictures.shared.clear()
@@ -204,7 +204,6 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  /// Answers one result for every detector that reads something from a photo.
   /// A detector that does not load is left to the camera that opens with it, which reports why.
   private func prepare(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
     let analysers = self.analysers
@@ -215,11 +214,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  private func dropReady() {
-    let ready = analysers.ready
-    DispatchQueue.global(qos: .utility).async { ready.drop() }
-  }
-
+  /// Answers one result for every detector that reads something from a photo.
   private func read(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
     let answer = Self.answer(result)
     let analysers = self.analysers
@@ -237,7 +232,7 @@ public final class MagicCameraPlugin: NSObject, FlutterPlugin {
 
         // One that cannot run says why, and the others still answer.
         return detectors.map { detector -> [String: Any?] in
-          let finding = Result { try analysers.analyser(for: detector).analyse(picture) }
+          let finding = Result { try analysers.finding(of: detector, in: picture) }
           var map = (try? finding.get().map) ?? ["reason": detector.issue]
           map["detector"] = detector.key
           return map

@@ -48,9 +48,10 @@ abstract final class Camera {
   /// camera. The first load after an install takes seconds.
   ///
   /// Completes once they are loaded. A session that opens meanwhile waits for
-  /// the same load. Apple platforms hold the last model until a session takes
-  /// it or the memory runs short. One that cannot load is left for the session
-  /// to report. Other detectors, and a browser, need no preparing. Throws a
+  /// the same load. Apple platforms hold only the last model of [detect],
+  /// until a session takes it or the memory runs short; [read] uses it and
+  /// leaves it there. One that cannot load is left for the session to report.
+  /// Other detectors, and a browser, need no preparing. Throws a
   /// [CameraException] where [isSupported] is false.
   static Future<void> prepare(List<CameraDetector> detect) async {
     final CameraPlatform platform = await _platform();

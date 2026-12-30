@@ -30,6 +30,7 @@ Coordinates: normalised 0..1, origin top left, in the upright, unmirrored pictur
 | `capture` | `{id, crop: {left, top, width, height}?, maxSide?, quality, flash: off/on/auto, mirror}` | `{path, width, height}`, an upright JPEG in the cache directory |
 | `startRecording` | `{id, audio, maxDuration?}` | null once writing |
 | `stopRecording` | `{id}` | `{path, width, height, duration}` |
+| `prepare` | `{detectors: [detector]}` | null once the models of kind `objects` are loaded, also when one is not; needs no session. Apple holds the last until a session takes it, Android every one |
 | `read` | `{path?, bytes?, detectors: [detector]}` | list of `result` maps without `id`, or `{detector, reason}` for one that could not look; needs no session |
 
 | Native to Dart | Arguments | Meaning |

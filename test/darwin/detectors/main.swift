@@ -167,9 +167,10 @@ let ready = ReadyObjects()
 try ready.prepare(redArea1, loadRed)
 try ready.prepare(redArea1, loadRed)
 check(loads == 1, "a model held already is not loaded again", "\(loads)")
-check(ready.take(redArea2) == nil, "a camera with another model gets none")
-let taken = ready.take(redArea1)
-check(taken != nil && ready.take(redArea1) == nil, "one camera takes the model, the next gets none")
+check(try ready.take(redArea2) == nil, "a camera with another model gets none")
+let taken = try ready.take(redArea1)
+check(
+  try taken != nil && ready.take(redArea1) == nil, "one camera takes the model, the next gets none")
 if let taken = taken {
   let found = objects(
     try ObjectAnalyser(taken).analyse(.frame(redArea(640, 360, area))))
@@ -177,9 +178,51 @@ if let taken = taken {
 }
 try ready.prepare(redArea1, loadRed)
 ready.drop()
-check(ready.take(redArea1) == nil, "a dropped model is gone")
-try detection.prepare(settings("objects", ["asset": "red_area.mlmodel"]))
-check(detection.ready.take(redArea1) != nil, "the factory holds what it prepared")
+check(try ready.take(redArea1) == nil, "a dropped model is gone")
+
+/// Runs on a thread of its own; `wait` answers whether it ended within `seconds`.
+final class Aside<Answer> {
+  private let group = DispatchGroup()
+  private(set) var answer: Result<Answer, Error>?
+
+  init(_ work: @escaping () throws -> Answer) {
+    DispatchQueue.global().async(group: group) { self.answer = Result { try work() } }
+  }
+
+  func wait(_ seconds: Double = 20) -> Bool { group.wait(timeout: .now() + seconds) == .success }
+}
+
+let begun = DispatchSemaphore(value: 0)
+let released = DispatchSemaphore(value: 0)
+let slow = Aside {
+  try ready.prepare(redArea1) {
+    begun.signal()
+    released.wait()
+    return try loadRed()
+  }
+}
+begun.wait()
+let dropping = Aside { ready.drop() }
+check(dropping.wait(), "dropping does not wait for a model that loads")
+let elsewhere = Aside { try ready.take(redArea2) }
+check(elsewhere.wait(), "a camera with another model does not wait for it either")
+let closed = Aside { try ready.take(redArea1, isWanted: { false }) }
+check(!closed.wait(0.2), "a camera with that model waits")
+released.signal()
+check(slow.wait() && closed.wait(), "it goes on once the model has loaded")
+var isRefused = false
+if case .failure(let error)? = closed.answer { isRefused = error is ReadyObjects.NotWanted }
+check(isRefused, "a camera that closed meanwhile is told so")
+check(try ready.take(redArea1) != nil, "and leaves the model to the next one")
+
+let redThings = settings("objects", ["asset": "red_area.mlmodel"])
+try detection.prepare(redThings)
+let lent = objects(try detection.finding(of: redThings, in: .frame(redArea(640, 360, area))))
+check(lies(lent, at: area), "a stored picture is read with the model that was prepared")
+check(try detection.ready.take(redArea1) != nil, "and the camera still gets it")
+let unprepared = objects(try detection.finding(of: redThings, in: .frame(redArea(640, 360, area))))
+check(lies(unprepared, at: area), "without a prepared one it loads its own")
+check(try detection.ready.take(redArea1) == nil, "which nobody holds afterwards")
 for wrong in ["../red_or_blue.mlmodel", "red_area.tflite", "../other_7386.jpg"] {
   check(
     (try? detection.analyser(for: settings("objects", ["asset": wrong]))) == nil,

@@ -155,7 +155,7 @@ A `CameraObject` has `label`, `index`, `confidence` and `bounds`, from 0 to 1 in
 
 `apple` or `android` is enough; a platform without a file, and the web, say `unsupportedPlatform`. On Android it needs `magic_camera.objects=true`, see [Installation](../getting-started/installation.md#android). `Camera.read` finds the objects of a stored photo.
 
-The model loads when the camera opens, which takes seconds the first time after an install: the picture runs, and nothing is found yet. Call `Camera.prepare(<CameraDetector>[things])` on the page before, and the next session takes the loaded model over. A session that opens before it is done waits for the same load. Until the first look `state.value.of(things).took` is null, which an app can show as getting ready.
+The model loads when the camera opens, which takes seconds the first time after an install: the picture runs, and nothing is found yet. Call `Camera.prepare(<CameraDetector>[things])` on the page before, and the next session takes the loaded model over. A session that opens before it is done waits for the same load. iOS and macOS hold one prepared model, the last, until a session takes it or the memory runs short; `Camera.read` uses it and leaves it there. While `took` and `issue` of `state.value.of(things)` are both null, nothing was looked at yet, which an app can show as getting ready.
 
 <a name="the-model-file"></a>
 ## The Model File

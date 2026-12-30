@@ -85,9 +85,23 @@ struct AnalyserFactory {
     try ObjectAnalyser.Loaded { try self.models.model(at: source, units: $0) }
   }
 
+  /// What a detector finds in a stored picture. A model that was prepared stays for the camera.
+  func finding(of settings: DetectorSettings, in picture: Picture) throws -> Finding {
+    if settings.kind == .objects,
+      let finding = try ready.lend(source(of: settings), { try ObjectAnalyser($0).analyse(picture) })
+    {
+      return finding
+    }
+
+    return try analyser(for: settings).analyse(picture)
+  }
+
   /// Ready to run: a system classifier and a model take half a second for the first
-  /// picture, so they get a black one here.
-  func analyser(for settings: DetectorSettings) throws -> Analyser {
+  /// picture, so they get a black one here. Throws `ReadyObjects.NotWanted` when `isWanted`
+  /// says no after the waiting for a model that was being prepared.
+  func analyser(
+    for settings: DetectorSettings, isWanted: () -> Bool = { true }
+  ) throws -> Analyser {
     let analyser: Analyser
     switch settings.kind {
     case .codes:
@@ -102,7 +116,8 @@ struct AnalyserFactory {
       // It tries each unit with a picture itself.
       let source = try self.source(of: settings)
       let memory = settings.follow.map(FrameMemories.shared.memory(for:))
-      return ObjectAnalyser(memory: memory, try ready.take(source) ?? load(source))
+      return ObjectAnalyser(
+        memory: memory, try ready.take(source, isWanted: isWanted) ?? load(source))
     case .labels:
       analyser = try LabelAnalyser()
     case .model:
@@ -308,9 +323,15 @@ final class RunningDetector {
     gate = FrameGate(every: settings.every)
     queue = DispatchQueue(label: "magic_camera.detector", qos: .userInitiated)
 
-    queue.async {
+    // Weak, so that one whose session closed during the loading is gone and takes no model.
+    queue.async { [weak self] in
+      let analyser = Result {
+        try factory.analyser(for: settings, isWanted: { self != nil })
+      }
+      guard let self = self else { return }
+
       do {
-        self.analyser = try factory.analyser(for: settings)
+        self.analyser = try analyser.get()
         self.gate.leave()
       } catch {
         // The gate stays shut: what cannot load is tried again by the next session.

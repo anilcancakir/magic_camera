@@ -239,6 +239,16 @@ Joining runs in small portions between frames. Call `await session.joinTracks()`
 
 Tracking has thresholds of its own: it reads every box from 0.15, begins an id from 0.2, and leaves a part lying inside a bigger box to that box. `threshold` and `most` shape `objects` only; `readWindow` limits both. No new id begins on a frame that nothing links to an earlier one, nor, with a `SignalDetector`, on a blurred frame or in a swing faster than `fastLimit`. Ids that exist go on.
 
+| What happens | The ids |
+|:-------------|:--------|
+| A pause, `stop` and `start`, `mute` and unmute | Stay: a thing seen before gets its id again |
+| `setDetectors` with the same detector in the list | Stay |
+| `setDetectors` without it, or with a new `ObjectDetector` object | Start anew, with new numbers |
+| `switchCamera`, `switchTo` | Start anew, without `TrackLeft` |
+| `dispose` | Gone with the session |
+
+Linking a frame to earlier ones costs time beside the model: `ObjectsSeen.linked` says how long. It runs on the detector's own worker, so a slow phone analyses fewer frames and the preview stays as it was.
+
 <a name="rules"></a>
 ### Rules
 
@@ -269,16 +279,6 @@ const ObjectDetector things = ObjectDetector(
 | `twiceInside` (0.85), `twiceSize` (0.5) | The less sure of two boxes of which the smaller is over `twiceSize` of the larger and lies in it to over `twiceInside` |
 
 The class sets are empty by default, the size limits are not. `tracks` show what the rules leave; `ObjectsSeen.objects` and `state.value.of(things).objects` hold everything the model found. Without `rules` nothing changes.
-
-| What happens | The ids |
-|:-------------|:--------|
-| A pause, `stop` and `start`, `mute` and unmute | Stay: a thing seen before gets its id again |
-| `setDetectors` with the same detector in the list | Stay |
-| `setDetectors` without it, or with a new `ObjectDetector` object | Start anew, with new numbers |
-| `switchCamera`, `switchTo` | Start anew, without `TrackLeft` |
-| `dispose` | Gone with the session |
-
-Linking a frame to earlier ones costs time beside the model: `ObjectsSeen.linked` says how long. It runs on the detector's own worker, so a slow phone analyses fewer frames and the preview stays as it was.
 
 <a name="surfaces"></a>
 ## Surfaces

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show internal;
+
 import 'point_link.dart';
 import 'track_box.dart';
 import 'tracker.dart';
@@ -83,6 +85,7 @@ class ObjectRules {
 
   /// What the rules leave of [look], in its order. [picture] is the size of the
   /// picture the boxes are in, in any unit that keeps its proportions.
+  @internal
   List<Detection> kept(List<Detection> look, FrameSize picture) {
     // 1. The rules over one box alone: its class and its size.
     final List<Detection> single = <Detection>[

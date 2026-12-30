@@ -81,7 +81,7 @@ class FakeCamera {
   /// none.
   set viewFailure(CameraFailure? failure) => _platform.viewFailure = failure;
 
-  /// How many whole frames are held for the pictures of tracks, at most 12.
+  /// How many whole frames are held for the pictures of tracks, at most 6.
   int get framesKept =>
       _platform.kept.values.where((isFrame) => isFrame).length;
 

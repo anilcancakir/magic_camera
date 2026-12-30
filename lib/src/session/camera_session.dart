@@ -819,8 +819,9 @@ class CameraSession {
     }
   }
 
-  /// Small pieces of work, far under a frame's time together.
-  static const int _joinPortion = 16;
+  /// Far under a frame's time. A portion can wait for the next frame on a busy
+  /// phone, so many small ones would take a minute for what is done in 10 ms.
+  static const Duration _joinPortion = Duration(milliseconds: 4);
 
   void _scheduleJoining() {
     if (_joining != null ||

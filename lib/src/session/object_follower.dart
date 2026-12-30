@@ -183,9 +183,12 @@ class ObjectFollower {
     return _report(scripted.tracks, scripted.joins);
   }
 
-  /// Does a portion of the joining.
-  List<CameraEvent> join(int steps) {
-    _tracker.work(steps);
+  /// Does the joining that fits into [time], and a little at least.
+  List<CameraEvent> join(Duration time) {
+    final Stopwatch clock = Stopwatch()..start();
+    do {
+      _tracker.work(16);
+    } while (_tracker.hasWork && clock.elapsed < time);
 
     return _changes();
   }

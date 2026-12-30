@@ -6,7 +6,8 @@ import Foundation
 final class FlowAnalyser: Analyser {
   private let tracker = FlowTracker()
 
-  /// The whole frame in grey, and the small copy that is followed. Kept from frame to frame.
+  /// The lines read of the frame in grey, and the small copy that is followed. Kept from frame to
+  /// frame.
   private var luma: [UInt8] = []
   private var small: [UInt8] = []
 
@@ -26,14 +27,18 @@ final class FlowAnalyser: Analyser {
     let scale = min(Double(FlowTracker.side) / Double(min(width, height)), 1)
     let smallWidth = Int((Double(width) * scale).rounded())
     let smallHeight = Int((Double(height) * scale).rounded())
-    if luma.count != width * height || small.count != smallWidth * smallHeight {
-      luma = [UInt8](repeating: 0, count: width * height)
+    // Lines enough for three to one of the small copy. All of a 4K frame, 30 times a second, warm a
+    // phone more than all other work on its frames, and move no point by a pixel.
+    let step = max(1, min(width, height) / (3 * FlowTracker.side))
+    let lines = height / step
+    if luma.count != width * lines || small.count != smallWidth * smallHeight {
+      luma = [UInt8](repeating: 0, count: width * lines)
       small = [UInt8](repeating: 0, count: smallWidth * smallHeight)
     }
 
     var frame = vImage_Buffer(
-      data: base, height: vImagePixelCount(height), width: vImagePixelCount(width),
-      rowBytes: CVPixelBufferGetBytesPerRow(buffer))
+      data: base, height: vImagePixelCount(lines), width: vImagePixelCount(width),
+      rowBytes: CVPixelBufferGetBytesPerRow(buffer) * step)
     let found = try luma.withUnsafeMutableBytes { luma in
       try small.withUnsafeMutableBytes { small -> FlowFound in
         var grey = vImage_Buffer(

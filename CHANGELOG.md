@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
 ### Added
 
 - `Camera.prepare(detect)` loads the model of an `ObjectDetector` before the camera opens, so that the first look comes with the first picture instead of seconds later. iOS and macOS hold one model, the last. `FakeCamera.prepared` says what was asked for.

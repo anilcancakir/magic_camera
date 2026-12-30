@@ -1,5 +1,5 @@
 group = "com.anilcancakir.magic_camera"
-version = "1.1.0"
+version = "1.2.0"
 
 buildscript {
     val kotlinVersion = "2.2.0"

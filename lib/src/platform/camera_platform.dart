@@ -92,6 +92,10 @@ abstract interface class CameraPlatform {
 
   Future<MagicFile> stopRecording(int id);
 
+  /// Answers once the models of [detectors] are loaded and held for the next
+  /// [open]. Needs no open camera. One that cannot load is skipped.
+  Future<void> prepare(List<DetectorRequest> detectors);
+
   /// Analyses a stored picture, with or without an open camera. [file] has a
   /// path or bytes.
   Future<List<NativeReading>> read(

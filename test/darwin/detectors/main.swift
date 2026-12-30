@@ -155,6 +155,31 @@ for file in ["red_area.mlmodel", "red_area.mlpackage.tar"] {
   let none = objects(try model.analyse(.frame(redArea(640, 360, .zero))))
   check(none?.scores.isEmpty == true, "\(file) finds nothing without red")
 }
+
+let redArea1 = fixtures.appendingPathComponent("objects/red_area.mlmodel")
+let redArea2 = fixtures.appendingPathComponent("objects/red_area.mlpackage.tar")
+var loads = 0
+func loadRed() throws -> ObjectAnalyser.Loaded {
+  loads += 1
+  return try ObjectAnalyser.Loaded { try models.model(at: redArea1, units: $0) }
+}
+let ready = ReadyObjects()
+try ready.prepare(redArea1, loadRed)
+try ready.prepare(redArea1, loadRed)
+check(loads == 1, "a model held already is not loaded again", "\(loads)")
+check(ready.take(redArea2) == nil, "a camera with another model gets none")
+let taken = ready.take(redArea1)
+check(taken != nil && ready.take(redArea1) == nil, "one camera takes the model, the next gets none")
+if let taken = taken {
+  let found = objects(
+    try ObjectAnalyser(taken).analyse(.frame(redArea(640, 360, area))))
+  check(lies(found, at: area), "a model loaded ahead finds the red")
+}
+try ready.prepare(redArea1, loadRed)
+ready.drop()
+check(ready.take(redArea1) == nil, "a dropped model is gone")
+try detection.prepare(settings("objects", ["asset": "red_area.mlmodel"]))
+check(detection.ready.take(redArea1) != nil, "the factory holds what it prepared")
 for wrong in ["../red_or_blue.mlmodel", "red_area.tflite", "../other_7386.jpg"] {
   check(
     (try? detection.analyser(for: settings("objects", ["asset": wrong]))) == nil,

@@ -241,6 +241,16 @@ void main() {
       await session.dispose();
     });
 
+    testWidgets('prepares the models of objects and nothing else', (
+      WidgetTester tester,
+    ) async {
+      await Camera.prepare(<CameraDetector>[_signals, _flow]);
+      expect(camera.prepared, isEmpty);
+
+      await Camera.prepare(<CameraDetector>[_things, _signals]);
+      expect(camera.prepared, <String>['things.tflite']);
+    });
+
     testWidgets('reads a stored photo, and refuses signals on one', (
       WidgetTester tester,
     ) async {

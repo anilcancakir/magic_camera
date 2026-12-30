@@ -85,6 +85,9 @@ class FakeCamera {
   int get framesKept =>
       _platform.kept.values.where((isFrame) => isFrame).length;
 
+  /// The asset keys of the models `Camera.prepare` was asked for, in order.
+  List<String> get prepared => List<String>.unmodifiable(_platform.prepared);
+
   /// What `Camera.read` finds in every photo. [issue] keeps every detector from
   /// looking.
   void setStored({
@@ -353,6 +356,7 @@ class _FakePlatform implements CameraPlatform {
   CameraLens? lens;
   int timesOpened = 0;
   final List<CaptureRequest> captures = <CaptureRequest>[];
+  final List<String> prepared = <String>[];
 
   final StreamController<NativeEvent> _events =
       StreamController<NativeEvent>.broadcast(sync: true);
@@ -721,6 +725,13 @@ class _FakePlatform implements CameraPlatform {
     if (video == null) throw const CameraException(CameraFailure.failed);
 
     return video;
+  }
+
+  @override
+  Future<void> prepare(List<DetectorRequest> detectors) async {
+    prepared.addAll(<String>[
+      for (final DetectorRequest detector in detectors) ?detector.asset,
+    ]);
   }
 
   @override

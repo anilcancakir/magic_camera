@@ -40,18 +40,27 @@ struct Followed {
 /// The app's own detection model. The picture is prepared here and not by Vision, whose default
 /// cuts its edges away.
 final class ObjectAnalyser: Analyser {
+  /// A model that has run once.
+  struct Loaded {
+    fileprivate let model: Fallback<MLComputeUnits, ObjectModel>
+
+    /// Tries all units, then the graphics chip without the neural engine, then the processor,
+    /// each with one picture.
+    init(_ load: @escaping (MLComputeUnits) throws -> MLModel) throws {
+      model = try Fallback([.all, .cpuAndGPU, .cpuOnly]) { units in
+        let model = try ObjectModel(load(units))
+        _ = try model.find(.blank())
+        return model
+      }
+    }
+  }
+
   private let model: Fallback<MLComputeUnits, ObjectModel>
   private let memory: FrameMemory?
 
-  /// Tries all units, then the graphics chip without the neural engine, then the processor, each
-  /// with one picture.
-  init(memory: FrameMemory? = nil, load: @escaping (MLComputeUnits) throws -> MLModel) throws {
+  init(memory: FrameMemory? = nil, _ loaded: Loaded) {
     self.memory = memory
-    model = try Fallback([.all, .cpuAndGPU, .cpuOnly]) { units in
-      let model = try ObjectModel(load(units))
-      _ = try model.find(.blank())
-      return model
-    }
+    model = loaded.model
   }
 
   func analyse(_ picture: Picture) throws -> Finding {
@@ -98,6 +107,39 @@ final class ObjectAnalyser: Analyser {
     }
     return true
   }()
+}
+
+/// The detection model an app asked for before its camera opens. Only the last one is held, until
+/// one analyser takes it: a model runs on one thread at a time.
+final class ReadyObjects {
+  private let lock = NSLock()
+  private var ready: (source: URL, model: ObjectAnalyser.Loaded)?
+
+  /// Blocks while it loads, unless that model is held already.
+  func prepare(_ source: URL, _ load: () throws -> ObjectAnalyser.Loaded) throws {
+    lock.lock()
+    defer { lock.unlock() }
+    if ready?.source == source { return }
+    ready = nil
+    ready = (source, try load())
+  }
+
+  /// Waits for a loading that runs, so that a camera which opens meanwhile does not load the
+  /// model a second time. Null when another model or none is held.
+  func take(_ source: URL) -> ObjectAnalyser.Loaded? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let held = ready, held.source == source else { return nil }
+    ready = nil
+    return held.model
+  }
+
+  /// Waits for a loading that runs, so it is not for the main thread.
+  func drop() {
+    lock.lock()
+    defer { lock.unlock() }
+    ready = nil
+  }
 }
 
 /// One loaded model with what its input needs.

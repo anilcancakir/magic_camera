@@ -72,6 +72,19 @@ struct AnalyserFactory {
   /// Where a Flutter asset is on this device.
   let locate: (String) -> URL?
 
+  let ready = ReadyObjects()
+
+  /// Loads the model of a detector of objects ahead of the camera. The others start fast enough.
+  func prepare(_ settings: DetectorSettings) throws {
+    guard settings.kind == .objects else { return }
+    let source = try self.source(of: settings)
+    try ready.prepare(source) { try load(source) }
+  }
+
+  private func load(_ source: URL) throws -> ObjectAnalyser.Loaded {
+    try ObjectAnalyser.Loaded { try self.models.model(at: source, units: $0) }
+  }
+
   /// Ready to run: a system classifier and a model take half a second for the first
   /// picture, so they get a black one here.
   func analyser(for settings: DetectorSettings) throws -> Analyser {
@@ -89,7 +102,7 @@ struct AnalyserFactory {
       // It tries each unit with a picture itself.
       let source = try self.source(of: settings)
       let memory = settings.follow.map(FrameMemories.shared.memory(for:))
-      return try ObjectAnalyser(memory: memory) { try self.models.model(at: source, units: $0) }
+      return ObjectAnalyser(memory: memory, try ready.take(source) ?? load(source))
     case .labels:
       analyser = try LabelAnalyser()
     case .model:

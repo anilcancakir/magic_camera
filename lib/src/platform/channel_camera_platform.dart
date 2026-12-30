@@ -291,6 +291,12 @@ class ChannelCameraPlatform implements CameraPlatform {
   }
 
   @override
+  Future<void> prepare(List<DetectorRequest> detectors) => _call<void>(
+    'prepare',
+    <String, Object?>{'detectors': _detectorMaps(detectors)},
+  );
+
+  @override
   Future<List<NativeReading>> read(
     MagicFile file,
     List<DetectorRequest> detectors,

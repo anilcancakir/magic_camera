@@ -23,6 +23,24 @@ void main() {
   });
   tearDown(() => CameraHub.fake = null);
 
+  testWidgets('a model is prepared without an open camera', (
+    WidgetTester tester,
+  ) async {
+    await Camera.prepare(const <CameraDetector>[
+      codes,
+      ObjectDetector(android: 'things.tflite', labels: <String>['cup']),
+    ]);
+
+    expect(native.methods, <String>['reset', 'prepare']);
+    final Object? detectors = native.lastOf('prepare')['detectors'];
+    expect(
+      (detectors! as List<Object?>).cast<Map<Object?, Object?>>().map(
+        (Map<Object?, Object?> detector) => detector['asset'],
+      ),
+      <String>['things.tflite'],
+    );
+  });
+
   void goTo(WidgetTester tester, List<AppLifecycleState> states) =>
       states.forEach(tester.binding.handleAppLifecycleStateChanged);
 

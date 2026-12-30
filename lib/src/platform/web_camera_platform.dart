@@ -209,6 +209,10 @@ class WebCameraPlatform implements CameraPlatform {
   @override
   Future<MagicFile> stopRecording(int id) async => _open(id).stopRecording();
 
+  /// A browser runs no detector that loads for long.
+  @override
+  Future<void> prepare(List<DetectorRequest> detectors) async {}
+
   @override
   Future<List<NativeReading>> read(
     MagicFile file,

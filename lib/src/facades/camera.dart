@@ -43,6 +43,24 @@ abstract final class Camera {
     bool ask = false,
   }) async => (await _platform()).permission(kind, ask: ask);
 
+  /// Loads the model of every [ObjectDetector] of [detect] ahead, so that the
+  /// session opened next finds things at once: call it on the page before the
+  /// camera. The first load after an install takes seconds.
+  ///
+  /// Completes once they are loaded. A session that opens meanwhile waits for
+  /// the same load. Apple platforms hold the last model until a session takes
+  /// it or the memory runs short. One that cannot load is left for the session
+  /// to report. Other detectors, and a browser, need no preparing. Throws a
+  /// [CameraException] where [isSupported] is false.
+  static Future<void> prepare(List<CameraDetector> detect) async {
+    final CameraPlatform platform = await _platform();
+    final List<DetectorRequest> requests = <DetectorRequest>[
+      for (final (int index, CameraDetector detector) in detect.indexed)
+        if (detector is ObjectDetector) ?detector.request('$index'),
+    ];
+    if (requests.isNotEmpty) await platform.prepare(requests);
+  }
+
   /// Looks once for [detect] in a photo that exists already. Needs no camera
   /// and no permission, and disturbs no session.
   ///

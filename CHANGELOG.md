@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `Camera.prepare(detect)` loads the model of an `ObjectDetector` before the camera opens, so that the first look comes with the first picture instead of seconds later. `FakeCamera.prepared` says what was asked for.
 - On Apple platforms `FlowDetector` reads every second line of a 4K frame: a fifth of the time for its grey copy, with the points within a fifth of a pixel of where they were.
 - `ObjectDetector(rules:)` with `ObjectRules`: rules over the boxes of one frame that take wrong finds out before tracking, by class number, size and the other boxes (never a thing, only when wide, small or large, too large, part of a thing, the same thing twice). Null by default, which changes nothing; it needs `follow`.
 - The screen neither dims nor locks while a camera is live, on Android, iOS, macOS and in a browser with screen wake locks. `CameraSession(keepScreenOn: false)` and `CameraPage(keepScreenOn: false)` leave it to the device. An app that kept its screen on before the camera opened goes on doing so after it closed.

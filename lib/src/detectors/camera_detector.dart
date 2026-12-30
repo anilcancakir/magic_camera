@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../platform/camera_platform.dart';
 import '../platform/native_event.dart';
+import '../tracking/object_rules.dart';
 import '../window/camera_window.dart';
 import 'camera_result.dart';
 
@@ -318,6 +319,7 @@ class ObjectDetector extends CameraDetector {
     this.most = 100,
     this.readWindow,
     this.follow = false,
+    this.rules,
     this.confirmSightings = 3,
     this.confirmAfter = const Duration(seconds: 1),
     this.confirmScore = 0.35,
@@ -326,6 +328,11 @@ class ObjectDetector extends CameraDetector {
 
   /// Whether things are tracked over time. It costs time on every frame.
   final bool follow;
+
+  /// Rules that take wrong finds out before they are tracked, null for none.
+  /// They need [follow], which gives the size of the picture: `tracks` show
+  /// what they leave, while the `objects` of each frame hold everything found.
+  final ObjectRules? rules;
 
   /// A track is confirmed once it was found this often, over at least
   /// [confirmAfter], and once with [confirmScore] or more.
@@ -389,6 +396,7 @@ class ObjectDetector extends CameraDetector {
 
   /// Every object of [reading] that [isInside] takes, named, whatever it
   /// reaches: tracking has thresholds of its own, and looks at weaker ones.
+  /// [rules] are the follower's to apply.
   @internal
   List<CameraObject> followedIn(
     NativeReading reading, {

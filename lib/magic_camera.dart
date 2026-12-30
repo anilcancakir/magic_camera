@@ -16,6 +16,7 @@ export 'src/session/camera_event.dart';
 export 'src/session/camera_phase.dart';
 export 'src/session/camera_session.dart';
 export 'src/session/camera_state.dart';
+export 'src/tracking/object_rules.dart';
 export 'src/ui/camera_frame.dart';
 export 'src/ui/camera_frame_style.dart';
 export 'src/ui/camera_page.dart';

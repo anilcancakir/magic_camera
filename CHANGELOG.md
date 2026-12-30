@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `ObjectDetector(rules:)` with `ObjectRules`: rules over the boxes of one frame that take wrong finds out before tracking, by class number, size and the other boxes (never a thing, only when wide, small or large, too large, part of a thing, the same thing twice). Null by default, which changes nothing; it needs `follow`.
 - The screen neither dims nor locks while a camera is live, on Android, iOS, macOS and in a browser with screen wake locks. `CameraSession(keepScreenOn: false)` and `CameraPage(keepScreenOn: false)` leave it to the device. An app that kept its screen on before the camera opened goes on doing so after it closed.
 - `FlowDetector`, on Android, iOS and macOS: follows hundreds of points of the picture 30 times a second and reads how the phone turns. With one in the session `CameraTracks` keeps every frame on its own thing while the camera moves, also when a detection arrives late, and lets frames fade in and out instead of jumping. It asks for no permission, and without it nothing changes.
 - `CameraTracks(shows:)` says which tracks get a frame, and `CameraTrack` tells `sightings`, `bestScore` and `isFound`, so that an app can show a thing before it is confirmed.

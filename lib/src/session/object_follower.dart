@@ -4,6 +4,7 @@ import 'dart:ui';
 import '../detectors/camera_detector.dart';
 import '../detectors/camera_result.dart';
 import '../platform/native_event.dart';
+import '../tracking/object_rules.dart';
 import '../tracking/point_link.dart';
 import '../tracking/surface.dart';
 import '../tracking/track_box.dart';
@@ -73,29 +74,32 @@ class ObjectFollower {
     required bool Function(Rect bounds) isInside,
   }) {
     final NativeLink link = reading.link!;
+    final FrameSize size = (width: link.size.width, height: link.size.height);
+    final ObjectRules? rules = detector.rules;
+    final List<Detection> finds = <Detection>[
+      for (final CameraObject object in detector.followedIn(
+        reading,
+        isInside: isInside,
+      ))
+        Detection(
+          TrackBox(
+            object.bounds.left,
+            object.bounds.top,
+            object.bounds.right,
+            object.bounds.bottom,
+          ),
+          object.confidence,
+          object.index,
+          object,
+        ),
+    ];
     final LinkedFrame frame = LinkedFrame(
       frame: link.frame,
       isKey: link.isKey,
       dropped: link.dropped,
-      size: (width: link.size.width, height: link.size.height),
+      size: size,
       at: reading.at ?? Duration.zero,
-      detections: <Detection>[
-        for (final CameraObject object in detector.followedIn(
-          reading,
-          isInside: isInside,
-        ))
-          Detection(
-            TrackBox(
-              object.bounds.left,
-              object.bounds.top,
-              object.bounds.right,
-              object.bounds.bottom,
-            ),
-            object.confidence,
-            object.index,
-            object,
-          ),
-      ],
+      detections: rules?.kept(finds, size) ?? finds,
       links: <int, PointLink>{
         for (final MapEntry<int, Float32List> one in link.links.entries)
           one.key: PointLink(one.value),

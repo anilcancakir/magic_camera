@@ -10,6 +10,7 @@ A detector is something a session looks for while the picture runs: bar codes, l
 - [Objects](#objects)
 - [The Model File](#the-model-file)
 - [Tracks](#tracks)
+    - [Rules](#rules)
 - [Surfaces](#surfaces)
 - [Pictures and Text](#pictures-and-text)
 - [Signals](#signals)
@@ -235,6 +236,37 @@ Future<CameraSession> track(Map<int, String> names) async {
 Joining runs in small portions between frames. Call `await session.joinTracks()` when the filming ends, so that nothing is left undone.
 
 Tracking has thresholds of its own: it reads every box from 0.15, begins an id from 0.2, and leaves a part lying inside a bigger box to that box. `threshold` and `most` shape `objects` only; `readWindow` limits both. No new id begins on a frame that nothing links to an earlier one, nor, with a `SignalDetector`, on a blurred frame or in a swing faster than `fastLimit`. Ids that exist go on.
+
+<a name="rules"></a>
+### Rules
+
+A model sees boxes where there is no thing: a surface, a whole view, a part of something or the same thing twice. `rules` takes such boxes out before tracking, so none of them gets an id. It needs `follow: true`.
+
+```dart
+import 'package:magic_camera/magic_camera.dart';
+
+const ObjectDetector things = ObjectDetector(
+  apple: 'assets/things.mlpackage.tar',
+  android: 'assets/things.tflite',
+  labels: <String>['thing', 'surface', 'board'],
+  follow: true,
+  rules: ObjectRules(never: <int>{1}, neverWide: <int>{2}),
+);
+```
+
+`ObjectRules` judges a box by its class number, its size and the other boxes. A share of the picture is the area of the box over that of the whole picture. The rules run in this order, each over what the one before left:
+
+| Setting | What goes |
+|:--------|:----------|
+| `never` | A box of these classes |
+| `neverWide`, `wideRatio` (3) | A box of these classes over `wideRatio` times as wide as high, in pixels |
+| `neverSmall`, `smallUnder` (0.03) | A box of these classes under that share of the picture |
+| `neverLarge`, `largeOver` (0.1) | A box of these classes over that share |
+| `largest` (0.4) | Any box over that share, a thing held close to the lens too |
+| `partInside` (0.9), `partSize` (0.25), `holderLargest` (0.15) | A part: it lies to `partInside` in another box of at most `holderLargest` of the picture, is under `partSize` of its size and less sure |
+| `twiceInside` (0.85), `twiceSize` (0.5) | The less sure of two boxes of which the smaller is over `twiceSize` of the larger and lies in it to over `twiceInside` |
+
+The class sets are empty by default, the size limits are not. `tracks` show what the rules leave; `ObjectsSeen.objects` and `state.value.of(things).objects` hold everything the model found. Without `rules` nothing changes.
 
 | What happens | The ids |
 |:-------------|:--------|
